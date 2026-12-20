@@ -1,12 +1,12 @@
 #include "PluginEditor.h"
 
-using namespace slagg;
+using namespace ad6;
 
-namespace slagg::ui
+namespace ad6::ui
 {
 namespace
 {
-    void markDirty (SlaggProcessor& p)
+    void markDirty (Ad6Processor& p)
     {
         p.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
     }
@@ -17,14 +17,14 @@ namespace
         return std::abs (b - std::round (b)) < 0.01 ? juce::String (juce::roundToInt (b)) : juce::String (b, 2);
     }
 
-    juce::String swedishName (int v)
+    juce::String voiceTitle (int v)
     {
-        return juce::String::fromUTF8 (voiceInfo[(size_t) v].titleUtf8).upToFirstOccurrenceOf ("|", false, false);
+        return juce::String::fromUTF8 (voiceInfo[(size_t) v].titleUtf8);
     }
 }
 
 //==============================================================================
-VoiceStrip::VoiceStrip (SlaggProcessor& p, int v) : processor (p), voice (v)
+VoiceStrip::VoiceStrip (Ad6Processor& p, int v) : processor (p), voice (v)
 {
     const auto& info = voiceInfo[(size_t) v];
     auto add = [this] (std::vector<std::unique_ptr<Control>>& list, const char* suffix, const juce::String& label, bool choice = false)
@@ -57,8 +57,8 @@ VoiceStrip::VoiceStrip (SlaggProcessor& p, int v) : processor (p), voice (v)
         b->setRadioGroupId (1000 + v);
         addAndMakeVisible (*b);
     }
-    analogTab.setTooltip (juce::String::fromUTF8 ("Den analoga motorns rattar (analog engine)"));
-    sampleTab.setTooltip (juce::String::fromUTF8 ("Sample-lagret: dra in en WAV/AIFF/FLAC på remsan (sample layer – drop a file)"));
+    analogTab.setTooltip ("The analog engine");
+    sampleTab.setTooltip ("The sample layer: drop a WAV/AIFF/FLAC on the strip");
     analogTab.onClick = [this] { if (analogTab.getToggleState()) showSamplePage (false); };
     sampleTab.onClick = [this] { if (sampleTab.getToggleState()) showSamplePage (true); };
     showSamplePage (false);
@@ -78,10 +78,8 @@ void VoiceStrip::showSamplePage (bool sample)
     for (auto& c : sampleControls) c->setVisible (sample);
     for (auto& c : sharedControls) c->setVisible (sample);
     setTooltip (sample
-        ? juce::String::fromUTF8 ("Dra in en WAV/AIFF/FLAC här, eller klicka i rutan. Högerklick: ladda/ta bort. "
-                                  "Blend 0 = bara analogt, 1 = bara sample. (Drop a sample here; right-click to load/remove.)")
-        : juce::String::fromUTF8 ("Klicka på rubriken för att provlyssna. Dra in en ljudfil för sample-lager. "
-                                  "(Click the title to audition; drop a sample to layer it.)"));
+        ? juce::String ("Drop a WAV/AIFF/FLAC here or click the box. Right-click: load/remove. Blend 0 = analog only, 1 = sample only.")
+        : juce::String ("Click the title to audition. Drop an audio file to add a sample layer."));
     resized();
     repaint();
 }
@@ -105,17 +103,13 @@ void VoiceStrip::paint (juce::Graphics& g)
         head.removeFromRight (14.0f);
     }
 
-    const auto sv = swedishName (voice);
-    const auto en = juce::String::fromUTF8 (info.titleUtf8).fromFirstOccurrenceOf ("|", false, false).toUpperCase();
-    float size = 13.0f;
-    while (size > 9.0f && juce::GlyphArrangement::getStringWidth (panelFont (size, false).withExtraKerningFactor (0.12f), sv) > head.getWidth())
+    const auto title = voiceTitle (voice);
+    float size = 12.0f;
+    while (size > 8.5f && juce::GlyphArrangement::getStringWidth (headFont (size), title) > head.getWidth())
         size -= 0.5f;
-    g.setFont (panelFont (size, false).withExtraKerningFactor (0.12f));
+    g.setFont (headFont (size));
     g.setColour (colours::text);
-    g.drawText (sv, head.removeFromTop (head.getHeight() * 0.55f), juce::Justification::bottomLeft);
-    g.setFont (panelFont (9.5f, false).withExtraKerningFactor (0.14f));
-    g.setColour (colours::dimText);
-    g.drawText ("(" + en + ")", head, juce::Justification::topLeft);
+    g.drawText (title, head, juce::Justification::centredLeft);
 
 
     if (samplePage)
@@ -149,11 +143,7 @@ void VoiceStrip::drawSampleBox (juce::Graphics& g, juce::Rectangle<float> box)
         auto t = r.reduced (4.0f);
         g.setColour (colours::text.withAlpha (0.9f));
         g.setFont (panelFont (12.0f, false).withExtraKerningFactor (0.06f));
-        g.drawFittedText (juce::String::fromUTF8 ("Dra hit WAV,\nAIFF, FLAC"), t.removeFromTop (t.getHeight() * 0.62f).toNearestInt(),
-                          juce::Justification::centredBottom, 2);
-        g.setColour (colours::dimText);
-        g.setFont (panelFont (10.0f, false).withExtraKerningFactor (0.1f));
-        g.drawFittedText ("(DROP SAMPLE)", t.toNearestInt(), juce::Justification::centredTop, 1);
+        g.drawFittedText ("DROP WAV,\nAIFF, FLAC", t.toNearestInt(), juce::Justification::centred, 2);
         return;
     }
 
@@ -248,11 +238,11 @@ void VoiceStrip::mouseDown (const juce::MouseEvent& e)
 void VoiceStrip::showMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, juce::String::fromUTF8 ("Ladda sample… (load sample)"));
-    m.addItem (2, juce::String::fromUTF8 ("Ta bort sample (remove sample)"), shownSample != nullptr);
+    m.addItem (1, juce::String::fromUTF8 ("Load sample\xe2\x80\xa6"));
+    m.addItem (2, "Remove sample", shownSample != nullptr);
     m.addSeparator();
-    m.addItem (3, juce::String::fromUTF8 ("Visa analogt (analog page)"), true, ! samplePage);
-    m.addItem (4, juce::String::fromUTF8 ("Visa sample (sample page)"), true, samplePage);
+    m.addItem (3, "Show analog page", true, ! samplePage);
+    m.addItem (4, "Show sample page", true, samplePage);
     juce::Component::SafePointer<VoiceStrip> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r)
     {
@@ -266,7 +256,7 @@ void VoiceStrip::showMenu()
 
 void VoiceStrip::browse()
 {
-    chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Välj sample (choose sample) – ") + voiceInfo[(size_t) voice].shortName,
+    chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Choose sample \xe2\x80\x93 ") + voiceInfo[(size_t) voice].shortName,
                                                    juce::File(), supportedSampleWildcard());
     juce::Component::SafePointer<VoiceStrip> safe (this);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -302,7 +292,7 @@ void VoiceStrip::loadFile (const juce::File& file)
     juce::String error;
     if (! processor.loadSample (voice, file, error))
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Slagg",
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "AD-6",
                                                 file.getFileName() + ": " + error);
         return;
     }
@@ -311,8 +301,8 @@ void VoiceStrip::loadFile (const juce::File& file)
         if (auto* prm = processor.apvts.getParameter (pid::id (voice, pid::sBlend)))
             prm->setValueNotifyingHost (0.5f);
     if (auto s = processor.getSample (voice); s != nullptr && s->truncated)
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Slagg",
-            juce::String::fromUTF8 ("Samplet kortades till 10 sekunder (sample truncated to 10 s)."));
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "AD-6",
+            "The sample was shortened to 10 seconds.");
     showSamplePage (true);
 }
 
@@ -351,13 +341,11 @@ void VoiceStrip::refresh()
 }
 
 //==============================================================================
-MidiDragSource::MidiDragSource (SlaggProcessor& p, uint32_t m, bool b) : processor (p), mask (m), big (b)
+MidiDragSource::MidiDragSource (Ad6Processor& p, uint32_t m, bool b) : processor (p), mask (m), big (b)
 {
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-    setTooltip (big ? juce::String::fromUTF8 ("Dra alla ljud till DAW:n – ett spår per ljud. Sekvensern slutar sedan spela dem. "
-                                              "(Drag all sounds to your DAW – one track per sound.)")
-                    : juce::String::fromUTF8 ("Dra det här ljudet till ett eget MIDI-spår. Sekvensern slutar sedan spela det. "
-                                              "(Drag this sound to its own MIDI track.)"));
+    setTooltip (big ? juce::String ("Drag all sounds to your DAW - one track per sound. The sequencer then stops playing them.")
+                    : juce::String ("Drag this sound to its own MIDI track. The sequencer then stops playing it."));
 }
 
 void MidiDragSource::paint (juce::Graphics& g)
@@ -387,10 +375,9 @@ void MidiDragSource::paint (juce::Graphics& g)
     auto t = r.reduced (10.0f);
     g.setColour (colours::text);
     g.setFont (panelFont (16.0f).withExtraKerningFactor (0.1f));
-    g.drawText (juce::String::fromUTF8 ("⇢  DRA ALLA TILL DAW"), t.removeFromTop (t.getHeight() * 0.4f), juce::Justification::centredBottom);
+    g.drawText (juce::String::fromUTF8 ("\xe2\x87\xa2  DRAG ALL TO DAW"), t.removeFromTop (t.getHeight() * 0.4f), juce::Justification::centredBottom);
     g.setColour (colours::dimText);
-    g.setFont (panelFont (11.0f).withExtraKerningFactor (0.1f));
-    g.drawText ("(DRAG ALL TO DAW)", t.removeFromTop (16.0f), juce::Justification::centred);
+    t.removeFromTop (4.0f);
     g.setFont (panelFont (12.5f, false));
     g.drawFittedText (range.label, t.toNearestInt().withTrimmedTop (2), juce::Justification::centredTop, 3);
 }
@@ -403,12 +390,12 @@ void MidiDragSource::mouseDrag (const juce::MouseEvent& e)
     repaint();
 
     const auto range = getRange();
-    juce::String name = "Slagg";
+    juce::String name = "AD-6";
     for (int v = 0; v < dsp::numVoices && mask != 0xFFFFFFFFu; ++v)
         if (mask == (1u << v))
             name << " " << voiceInfo[(size_t) v].shortName;
     if (mask == 0xFFFFFFFFu)
-        name << " (alla)";
+        name << " (all)";
     name << " " << range.barsText << ".mid";
 
     const auto file = processor.writeMidiExport (range.from, range.to, mask, name);
@@ -440,7 +427,7 @@ void MidiDragSource::mouseUp (const juce::MouseEvent&)
 }
 
 //==============================================================================
-StepGrid::StepGrid (SlaggProcessor& p) : processor (p)
+StepGrid::StepGrid (Ad6Processor& p) : processor (p)
 {
     setRepaintsOnMouseActivity (false);
 }
@@ -475,7 +462,7 @@ void StepGrid::paint (juce::Graphics& g)
             const auto r = cell (v, i).reduced (1.2f);
             const bool inLane = i < len;
             const float alpha = (inLane ? 1.0f : 0.25f) * (enabled ? 1.0f : 0.45f);
-            g.setColour (colours::bakelite.withAlpha ((i / 4) % 2 == 0 ? 0.8f : 0.55f));
+            g.setColour (colours::blackPlastic.withAlpha ((i / 4) % 2 == 0 ? 0.8f : 0.55f));
             g.fillRect (r);
             drawEngravedBox (g, r, 0.5f);
 
@@ -662,7 +649,7 @@ void StepGrid::refresh()
 }
 
 //==============================================================================
-SeqPanel::SeqPanel (SlaggProcessor& p)
+SeqPanel::SeqPanel (Ad6Processor& p)
     : processor (p), grid (p), dragAll (p, 0xFFFFFFFFu, true)
 {
     for (int v = 0; v < dsp::numVoices; ++v)
@@ -670,8 +657,7 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
         auto& r = rows[(size_t) v];
         r.seq.setButtonText (voiceInfo[(size_t) v].shortName);
         r.seq.setClickingTogglesState (true);
-        r.seq.setTooltip (juce::String::fromUTF8 ("Sekvensern spelar ljudet (lampa). Släcks efter MIDI-dragning – klicka för att slå på igen. "
-                                                  "(Sequencer plays this sound.)"));
+        r.seq.setTooltip ("The sequencer plays this sound (LED). Switched off after a MIDI drag - click to turn it back on.");
         addAndMakeVisible (r.seq);
         r.seqA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, pid::id (v, pid::sSeq), r.seq);
 
@@ -682,7 +668,7 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
 
         r.len.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 26, 18);
         r.len.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
-        r.len.setTooltip (juce::String::fromUTF8 ("Antal steg för ljudet, 1–32 (steps – polymeter)"));
+        r.len.setTooltip (juce::String::fromUTF8 ("Steps for this sound, 1\xe2\x80\x93" "32 (polymeter)"));
         addAndMakeVisible (r.len);
         r.lenA = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, pid::id (v, pid::sLen), r.len);
 
@@ -695,8 +681,8 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
     dragAll.getRange = [this] { return computeRange(); };
     addAndMakeVisible (dragAll);
 
-    rangeMode.addItem (juce::String::fromUTF8 ("Längd: DAW:ns markörer (locators)"), 1);
-    rangeMode.addItem (juce::String::fromUTF8 ("Längd: från/till takt (from/to bar)"), 2);
+    rangeMode.addItem ("Length: DAW locators", 1);
+    rangeMode.addItem ("Length: from/to bar", 2);
     addAndMakeVisible (rangeMode);
     for (auto* s : { &fromBar, &toBar })
     {
@@ -723,8 +709,8 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
         l->setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (*l);
     }
-    fromLabel.setText (juce::String::fromUTF8 ("Från (From)"), juce::dontSendNotification);
-    toLabel.setText ("Till (To)", juce::dontSendNotification);
+    fromLabel.setText ("From", juce::dontSendNotification);
+    toLabel.setText ("To", juce::dontSendNotification);
 
     // Kit (färdiga ljud + mönster), grupperade per kategori.
     {
@@ -740,7 +726,7 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
                     kitBox.addItem (kits[(size_t) i].name, i + 1);
         }
         kitBox.setTextWhenNothingSelected ("Kit");
-        kitBox.setTooltip (juce::String::fromUTF8 ("Färdiga kit: ljud + mönster (factory kits). Utgångsvalen (Out) behålls."));
+        kitBox.setTooltip ("Factory kits: sounds + pattern. The output choices (Out) are kept.");
         kitBox.onChange = [this] { if (kitBox.getSelectedId() > 0) selectKit (kitBox.getSelectedId() - 1); };
         addAndMakeVisible (kitBox);
         prevKit.onClick = [this] { selectKit (juce::jmax (0, processor.getCurrentProgram() - 1)); };
@@ -753,10 +739,10 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
     {
         const char* names[] { "Velocity", "Prob", "Ratchet", "Nudge" };
         const char* tips[] {
-            "Dra upp/ner på ett slag: styrka (velocity). Dubbelklick = 80 %.",
-            "Dra upp/ner: sannolikhet att slaget spelas (probability). Dubbelklick = 100 %.",
-            "Dra upp/ner: 1–4 snabba slag i steget (ratchet). Dubbelklick = 1.",
-            "Dra åt sidan: lite före/efter takten (nudge). Dubbelklick = i takt." };
+            "Drag a hit up/down: velocity. Double-click = 80 %.",
+            "Drag up/down: probability that the hit plays. Double-click = 100 %.",
+            "Drag up/down: 1-4 quick hits in the step (ratchet). Double-click = 1.",
+            "Drag sideways: slightly before/after the beat (nudge). Double-click = on the beat." };
         for (int i = 0; i < 4; ++i)
         {
             auto& b = modeButtons[(size_t) i];
@@ -782,18 +768,18 @@ SeqPanel::SeqPanel (SlaggProcessor& p)
         for (auto& c : *list)
             addAndMakeVisible (*c);
 
-    rerollButton.setTooltip (juce::String::fromUTF8 ("Slå om tärningen: ny variant av probability och humanize (new random variation)"));
+    rerollButton.setTooltip ("Roll the dice: a new variation of probability and humanize");
     rerollButton.onClick = [this] { processor.reroll(); markDirty (processor); grid.repaint(); };
     addAndMakeVisible (rerollButton);
 
-    allOn.setTooltip (juce::String::fromUTF8 ("Låt sekvensern spela alla ljud igen (re-enable all)"));
+    allOn.setTooltip ("Let the sequencer play all sounds again");
     allOn.onClick = [this]
     {
         for (int v = 0; v < dsp::numVoices; ++v)
             if (auto* prm = processor.apvts.getParameter (pid::id (v, pid::sSeq)))
                 prm->setValueNotifyingHost (1.0f);
     };
-    clearButton.setTooltip (juce::String::fromUTF8 ("Töm mönstret (clear pattern)"));
+    clearButton.setTooltip ("Clear the pattern");
     clearButton.onClick = [this] { processor.getPattern().clear(); markDirty (processor); grid.repaint(); };
     addAndMakeVisible (allOn);
     addAndMakeVisible (clearButton);
@@ -816,7 +802,7 @@ ExportRange SeqPanel::computeRange() const
     {
         r.from = host.loopStart;
         r.to = host.loopEnd;
-        prefix = juce::String::fromUTF8 ("Markörer (locators): ");
+        prefix = "Locators: ";
     }
     else
     {
@@ -825,17 +811,17 @@ ExportRange SeqPanel::computeRange() const
         r.from = (a - 1.0) * barPpq;
         r.to = (b - 1.0) * barPpq;
         if (rangeMode.getSelectedId() != 2)
-            prefix = juce::String::fromUTF8 ("Inga markörer (no locators) – Från/Till används. ");
+            prefix = "No DAW locators - using From/To. ";
     }
     const auto a = formatBar (r.from, barPpq), b = formatBar (r.to, barPpq);
-    r.barsText = juce::String::fromUTF8 ("takt ") + a + "-" + b;
-    r.label = prefix + juce::String::fromUTF8 ("Takt ") + a + juce::String::fromUTF8 ("–") + b;
+    r.barsText = "bars " + a + "-" + b;
+    r.label = prefix + "Bar " + a + juce::String::fromUTF8 ("\xe2\x80\x93") + b;
     return r;
 }
 
 void SeqPanel::paint (juce::Graphics& g)
 {
-    drawSectionFrame (g, getLocalBounds().toFloat().reduced (3.0f), juce::String::fromUTF8 ("SEKVENSERARE|Sequencer"));
+    drawSectionFrame (g, getLocalBounds().toFloat().reduced (3.0f), "SEQUENCER");
 
     // LÅT (Song): ram och rubrik.
     if (! songArea.isEmpty())
@@ -844,12 +830,9 @@ void SeqPanel::paint (juce::Graphics& g)
         g.setColour (colours::hairline.withAlpha (0.35f));
         g.drawRoundedRectangle (a.reduced (1.0f), 3.0f, 1.0f);
         auto t = a.withWidth (100.0f).reduced (10.0f, 8.0f);
-        g.setFont (panelFont (15.0f, false).withExtraKerningFactor (0.2f));
+        g.setFont (headFont (12.0f));
         g.setColour (colours::text);
-        g.drawText (juce::String::fromUTF8 ("LÅT"), t.removeFromTop (t.getHeight() * 0.5f), juce::Justification::bottomLeft);
-        g.setFont (panelFont (10.0f, false).withExtraKerningFactor (0.15f));
-        g.setColour (colours::dimText);
-        g.drawText ("(SONG)", t, juce::Justification::topLeft);
+        g.drawText ("SONG", t, juce::Justification::centredLeft);
     }
 
     // Stegnummer ovanför rutnätet.
@@ -953,12 +936,12 @@ void SeqPanel::refresh()
         dragAll.repaint();
     }
 }
-} // namespace slagg::ui
+} // namespace ad6::ui
 
 //==============================================================================
-SlaggEditor::SlaggEditor (SlaggProcessor& p) : AudioProcessorEditor (&p), processor (p), seqPanel (p)
+Ad6Editor::Ad6Editor (Ad6Processor& p) : AudioProcessorEditor (&p), processor (p), seqPanel (p)
 {
-    using namespace slagg::ui;
+    using namespace ad6::ui;
     setLookAndFeel (&lnf);
 
     for (int v = 0; v < dsp::numVoices; ++v)
@@ -969,7 +952,7 @@ SlaggEditor::SlaggEditor (SlaggProcessor& p) : AudioProcessorEditor (&p), proces
     globals.push_back (std::make_unique<Control> (p.apvts, pid::master, "Volume", colours::accent2, false));
     for (auto& c : globals)
         content.addAndMakeVisible (*c);
-    // Muller (rumble): kicken in i en mörk efterklang, lågpass, mättning och ducking.
+    // Rumble: kicken in i en mörk efterklang, lågpass, mättning och ducking.
     rumbleControls.push_back (std::make_unique<Control> (p.apvts, pid::rumbleAmt, "Amount", colours::accent2, false));
     rumbleControls.push_back (std::make_unique<Control> (p.apvts, pid::rumbleDecay, "Decay", colours::accent2, false));
     rumbleControls.push_back (std::make_unique<Control> (p.apvts, pid::rumbleTone, "Tone", colours::accent2, false));
@@ -978,7 +961,7 @@ SlaggEditor::SlaggEditor (SlaggProcessor& p) : AudioProcessorEditor (&p), proces
     for (auto& c : rumbleControls)
         content.addAndMakeVisible (*c);
     content.addAndMakeVisible (seqPanel);
-    brandHotspot.setTooltip ("falk elektro  ·  Slagg v" SLAGG_VERSION);
+    brandHotspot.setTooltip (juce::String::fromUTF8 ("Falk Instruments  \xc2\xb7  AD-6 v") + AD6_VERSION);
     content.addAndMakeVisible (brandHotspot);
     addAndMakeVisible (content);
     content.setInterceptsMouseClicks (false, true);
@@ -993,89 +976,78 @@ SlaggEditor::SlaggEditor (SlaggProcessor& p) : AudioProcessorEditor (&p), proces
     startTimerHz (30);
 }
 
-SlaggEditor::~SlaggEditor()
+Ad6Editor::~Ad6Editor()
 {
     setLookAndFeel (nullptr);
 }
 
-void SlaggEditor::paint (juce::Graphics& g)
+void Ad6Editor::paint (juce::Graphics& g)
 {
-    using namespace slagg::ui;
-    g.fillAll (juce::Colour (0xff0b0c0d));
+    using namespace ad6::ui;
+    g.fillAll (juce::Colour (0xff1b1c1c));
     g.addTransform (content.getTransform());
     if (panelTexture.isNull())
         panelTexture = makePanelTexture (innerW, baseHeight);
 
+    // En enhet: plåt med textur, fasad kant och skruvar i hörnen.
     auto unit = [&] (int y, int h)
     {
         g.drawImage (panelTexture, earW, y, innerW, h, 0, y, innerW, h);
-        g.setColour (colours::engraveDark);
-        g.drawRect (juce::Rectangle<int> (earW, y, innerW, h), 1);
-        drawRackEar (g, juce::Rectangle<float> (0.0f, (float) y, (float) earW, (float) h));
-        drawRackEar (g, juce::Rectangle<float> ((float) (earW + innerW), (float) y, (float) earW, (float) h));
-        juce::Graphics::ScopedSaveState save (g);
-        const auto area = juce::Rectangle<float> (0.0f, (float) y, (float) baseWidth, (float) h);
-        g.reduceClipRegion (area.toNearestInt());
-        drawSpotLight (g, area, { (float) baseWidth * 0.46f, (float) y + (float) h * 0.32f });
+        const auto r = juce::Rectangle<float> ((float) earW, (float) y, (float) innerW, (float) h);
+        g.setColour (juce::Colours::white.withAlpha (0.25f));
+        g.drawLine (r.getX() + 1.0f, r.getY() + 1.0f, r.getRight() - 1.0f, r.getY() + 1.0f, 1.5f);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawRect (r, 1.0f);
+        for (auto p : { juce::Point<float> (r.getX() + 11.0f, r.getY() + 11.0f), { r.getRight() - 11.0f, r.getY() + 11.0f },
+                        { r.getX() + 11.0f, r.getBottom() - 11.0f }, { r.getRight() - 11.0f, r.getBottom() - 11.0f } })
+            drawScrew (g, p, 5.0f, 0.4f + p.x * 0.01f + p.y * 0.013f);
     };
     unit (0, voicesH);
     unit (voicesH + unitGap, seqH);
 
-    // falk elektro längst upp till vänster, sedan produktnamnet. Versionen står undangömt nere i hörnet
-    // (och i loggans tooltip).
-    drawBrandHeader (g, juce::Rectangle<float> ((float) earW + 20.0f, 8.0f, 500.0f, 44.0f), "SLAGG");
+    // Produktnamn uppe till vänster, Falk-monogrammet uppe till höger. Versionen svagt nere i hörnet.
+    drawBrandHeader (g, juce::Rectangle<float> ((float) earW + 28.0f, 16.0f, 400.0f, 44.0f), "AD-6", "ANALOG DRUM MACHINE");
+    drawLogo (g, { (float) (earW + innerW) - 28.0f, 14.0f }, 36.0f);
     g.setFont (panelFont (9.0f, false));
-    g.setColour (colours::dimText.withAlpha (0.35f));
-    g.drawText ("v" SLAGG_VERSION, juce::Rectangle<float> ((float) (earW + innerW) - 70.0f, (float) (voicesH + unitGap + seqH) - 14.0f, 60.0f, 12.0f),
+    g.setColour (colours::dimText.withAlpha (0.5f));
+    g.drawText ("v" AD6_VERSION, juce::Rectangle<float> ((float) (earW + innerW) - 90.0f, (float) (voicesH + unitGap + seqH) - 16.0f, 60.0f, 12.0f),
                 juce::Justification::centredRight);
 
-    // Muller-rubriken med en tunn ram runt rattarna.
+    // RUMBLE: tunn tryckt ram runt rattarna, rubriken till vänster.
     if (! rumbleArea.isEmpty())
     {
-        const auto ra = rumbleArea.toFloat().translated (0.0f, 0.0f);
-        g.setColour (colours::hairline.withAlpha (0.35f));
+        const auto ra = rumbleArea.toFloat();
+        g.setColour (colours::hairline.withAlpha (0.5f));
         g.drawRoundedRectangle (ra.reduced (1.0f), 3.0f, 1.0f);
         auto t = ra.withWidth (96.0f).reduced (10.0f, 6.0f);
-        g.setFont (panelFont (15.0f, false).withExtraKerningFactor (0.2f));
+        g.setFont (headFont (12.0f));
         g.setColour (colours::text);
-        g.drawText ("MULLER", t.removeFromTop (t.getHeight() * 0.55f), juce::Justification::bottomLeft);
-        g.setFont (panelFont (10.0f, false).withExtraKerningFactor (0.15f));
-        g.setColour (colours::dimText);
-        g.drawText ("(RUMBLE)", t, juce::Justification::topLeft);
+        g.drawText ("RUMBLE", t, juce::Justification::centredLeft);
     }
 }
 
-void SlaggEditor::paintOverChildren (juce::Graphics& g)
+void Ad6Editor::paintOverChildren (juce::Graphics& g)
 {
-    using namespace slagg::ui;
+    using namespace ad6::ui;
     g.addTransform (content.getTransform());
     if (grimeOverlay.isNull())
         grimeOverlay = makeGrimeOverlay (baseWidth, baseHeight);
-    g.setOpacity (0.4f);
+    g.setOpacity (0.3f);
     g.drawImageAt (grimeOverlay, 0, 0);
     g.setOpacity (1.0f);
-    auto light = [&] (int y, int h)
-    {
-        juce::Graphics::ScopedSaveState save (g);
-        const auto area = juce::Rectangle<float> (0.0f, (float) y, (float) baseWidth, (float) h);
-        g.reduceClipRegion (area.toNearestInt());
-        g.setOpacity (0.1f);
-        drawSpotLight (g, area, { (float) baseWidth * 0.46f, (float) y + (float) h * 0.32f });
-    };
-    light (0, voicesH);
-    light (voicesH + unitGap, seqH);
 }
 
-void SlaggEditor::resized()
+void Ad6Editor::resized()
 {
     const float scale = (float) getWidth() / (float) baseWidth;
     content.setBounds (0, 0, baseWidth, baseHeight);
     content.setTransform (juce::AffineTransform::scale (scale));
 
-    brandHotspot.setBounds (earW + 20, 8, 300, 44);
+    brandHotspot.setBounds (earW + 24, 12, 260, 44);
     auto top = juce::Rectangle<int> (earW, 0, innerW, voicesH).reduced (12, 6);
     auto header = top.removeFromTop (56);
-    header.removeFromLeft (400);
+    header.removeFromLeft (300);
+    header.removeFromRight (58);   // plats för Falk-monogrammet
     for (auto it = globals.rbegin(); it != globals.rend(); ++it)
         (*it)->setBounds (header.removeFromRight (70));
     header.removeFromRight (24);
@@ -1094,7 +1066,7 @@ void SlaggEditor::resized()
     seqPanel.setBounds (juce::Rectangle<int> (earW, voicesH + unitGap, innerW, seqH).reduced (12, 6));
 }
 
-void SlaggEditor::timerCallback()
+void Ad6Editor::timerCallback()
 {
     processor.collectGarbage();
     for (auto& s : strips)

@@ -1,9 +1,9 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-using namespace slagg;
+using namespace ad6;
 
-juce::AudioProcessor::BusesProperties SlaggProcessor::makeBuses()
+juce::AudioProcessor::BusesProperties Ad6Processor::makeBuses()
 {
     {
         // Main (stereo mix) + en stereoutgång per ljud. Ett ljud går till sin egen utgång när "Out" = Own
@@ -15,23 +15,23 @@ juce::AudioProcessor::BusesProperties SlaggProcessor::makeBuses()
     }
 }
 
-SlaggProcessor::SlaggProcessor()
+Ad6Processor::Ad6Processor()
     : AudioProcessor (makeBuses()),
-      // Tillståndets typnamn "Slagg" får aldrig ändras (sparade projekt).
-      apvts (*this, nullptr, "Slagg", createParameterLayout())
+      // Tillståndets typnamn "AD6" får aldrig ändras (sparade projekt).
+      apvts (*this, nullptr, "AD6", createParameterLayout())
 {
     params.bind (apvts);
     events.reserve (512);
     hits.reserve (512);
 }
 
-SlaggProcessor::~SlaggProcessor()
+Ad6Processor::~Ad6Processor()
 {
     for (auto& l : liveSamples)
         l.store (nullptr);
 }
 
-void SlaggProcessor::prepareToPlay (double sr, int)
+void Ad6Processor::prepareToPlay (double sr, int)
 {
     sampleRate = sr;
     uint32_t seed = 0x51A66u;
@@ -43,7 +43,7 @@ void SlaggProcessor::prepareToPlay (double sr, int)
     reset();
 }
 
-void SlaggProcessor::reset()
+void Ad6Processor::reset()
 {
     for (auto& v : voices)
         v.reset();
@@ -52,7 +52,7 @@ void SlaggProcessor::reset()
     currentPpq = -1.0;
 }
 
-bool SlaggProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool Ad6Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
         return false;
@@ -65,7 +65,7 @@ bool SlaggProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return layouts.inputBuses.isEmpty();
 }
 
-seq::Settings SlaggProcessor::currentSettings() const
+seq::Settings Ad6Processor::currentSettings() const
 {
     seq::Settings s;
     s.stepPpq = rateToPpq ((int) params.rate->load());
@@ -87,7 +87,7 @@ seq::Settings SlaggProcessor::currentSettings() const
     return s;
 }
 
-SlaggProcessor::HostInfo SlaggProcessor::getHostInfo() const
+Ad6Processor::HostInfo Ad6Processor::getHostInfo() const
 {
     HostInfo h;
     h.hasLoop = hostHasLoop.load();
@@ -99,13 +99,13 @@ SlaggProcessor::HostInfo SlaggProcessor::getHostInfo() const
     return h;
 }
 
-void SlaggProcessor::audition (int voice, float velocity)
+void Ad6Processor::audition (int voice, float velocity)
 {
     if (juce::isPositiveAndBelow (voice, dsp::numVoices))
         pendingAudition[(size_t) voice] = velocity;
 }
 
-void SlaggProcessor::triggerVoice (int v, float velocity)
+void Ad6Processor::triggerVoice (int v, float velocity)
 {
     if (params.voice[(size_t) v].mute->load() > 0.5f)
         return;
@@ -117,7 +117,7 @@ void SlaggProcessor::triggerVoice (int v, float velocity)
     hitCounter[(size_t) v].fetch_add (1);
 }
 
-juce::File SlaggProcessor::writeMidiExport (double fromPpq, double toPpq, uint32_t voiceMask, const juce::String& fileName) const
+juce::File Ad6Processor::writeMidiExport (double fromPpq, double toPpq, uint32_t voiceMask, const juce::String& fileName) const
 {
     const auto host = getHostInfo();
     auto settings = currentSettings();
@@ -125,7 +125,7 @@ juce::File SlaggProcessor::writeMidiExport (double fromPpq, double toPpq, uint32
     settings.arrEnd = toPpq;
     const auto midi = seq::renderMidiFile (pattern, settings, fromPpq, toPpq, voiceMask,
                                            host.bpm, host.timeSigNum, host.timeSigDen);
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Slagg");
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AD-6");
     dir.createDirectory();
     auto file = dir.getChildFile (juce::File::createLegalFileName (fileName));
     file.deleteFile();
@@ -136,7 +136,7 @@ juce::File SlaggProcessor::writeMidiExport (double fromPpq, double toPpq, uint32
     return file;
 }
 
-void SlaggProcessor::setCurrentProgram (int index)
+void Ad6Processor::setCurrentProgram (int index)
 {
     const auto& kits = getKits();
     if (! juce::isPositiveAndBelow (index, (int) kits.size()))
@@ -146,19 +146,19 @@ void SlaggProcessor::setCurrentProgram (int index)
     ++programChangeCounter;
 }
 
-const juce::String SlaggProcessor::getProgramName (int index)
+const juce::String Ad6Processor::getProgramName (int index)
 {
     const auto& kits = getKits();
     return juce::isPositiveAndBelow (index, (int) kits.size()) ? kits[(size_t) index].name : juce::String();
 }
 
-void SlaggProcessor::reroll()
+void Ad6Processor::reroll()
 {
     pattern.seed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7FFFFFFF) | 1u;
     ++programChangeCounter;
 }
 
-void SlaggProcessor::voicesExported (uint32_t voiceMask)
+void Ad6Processor::voicesExported (uint32_t voiceMask)
 {
     for (int v = 0; v < dsp::numVoices; ++v)
         if ((voiceMask & (1u << v)) != 0)
@@ -167,7 +167,7 @@ void SlaggProcessor::voicesExported (uint32_t voiceMask)
 }
 
 //==============================================================================
-void SlaggProcessor::installSample (int v, SamplePtr data)
+void Ad6Processor::installSample (int v, SamplePtr data)
 {
     if (! juce::isPositiveAndBelow (v, dsp::numVoices))
         return;
@@ -185,7 +185,7 @@ void SlaggProcessor::installSample (int v, SamplePtr data)
     collectGarbage();
 }
 
-void SlaggProcessor::collectGarbage()
+void Ad6Processor::collectGarbage()
 {
     const juce::ScopedLock sl (sampleLock);
     const auto done = blocksDone.load();
@@ -193,7 +193,7 @@ void SlaggProcessor::collectGarbage()
                    retired.end());
 }
 
-bool SlaggProcessor::loadSample (int v, const juce::File& file, juce::String& error)
+bool Ad6Processor::loadSample (int v, const juce::File& file, juce::String& error)
 {
     auto s = loadSampleFile (file, error);
     if (s == nullptr)
@@ -203,20 +203,20 @@ bool SlaggProcessor::loadSample (int v, const juce::File& file, juce::String& er
     return true;
 }
 
-void SlaggProcessor::clearSample (int v)
+void Ad6Processor::clearSample (int v)
 {
     installSample (v, nullptr);
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
-SamplePtr SlaggProcessor::getSample (int v) const
+SamplePtr Ad6Processor::getSample (int v) const
 {
     const juce::ScopedLock sl (sampleLock);
     return juce::isPositiveAndBelow (v, dsp::numVoices) ? samples[(size_t) v] : nullptr;
 }
 
 //==============================================================================
-void SlaggProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
@@ -375,15 +375,15 @@ void SlaggProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     blocksDone.fetch_add (1, std::memory_order_release);
 }
 
-juce::AudioProcessorEditor* SlaggProcessor::createEditor()
+juce::AudioProcessorEditor* Ad6Processor::createEditor()
 {
-    return new SlaggEditor (*this);
+    return new Ad6Editor (*this);
 }
 
-void SlaggProcessor::getStateInformation (juce::MemoryBlock& destData)
+void Ad6Processor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty ("version", SLAGG_VERSION, nullptr);
+    state.setProperty ("version", AD6_VERSION, nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     state.removeChild (state.getChildWithName ("Pattern"), nullptr);
     state.appendChild (pattern.toTree(), nullptr);
@@ -401,7 +401,7 @@ void SlaggProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
-void SlaggProcessor::setStateInformation (const void* data, int sizeInBytes)
+void Ad6Processor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
@@ -434,5 +434,5 @@ void SlaggProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new SlaggProcessor();
+    return new Ad6Processor();
 }

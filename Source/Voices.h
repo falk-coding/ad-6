@@ -8,7 +8,7 @@
 
 // Analoga trummodeller. En röst per ljud, monofon (en trumma slår om sig själv).
 // Allt är skrivet för att låta "analogt": exponentiella kurvor, mättning, lite brus i allt.
-namespace slagg::dsp
+namespace ad6::dsp
 {
 inline constexpr int numVoices = 10;
 enum VoiceType { kick = 0, snare, clap, rim, closedHat, openHat, cymbal, tomLow, tomMid, tomHigh };
@@ -413,4 +413,4 @@ private:
     bool sPlaying = false, sFull = true;
     double sPos = 0, sInc = 1, sTravel = 0, sLength = 0;
 };
-} // namespace slagg::dsp
+} // namespace ad6::dsp

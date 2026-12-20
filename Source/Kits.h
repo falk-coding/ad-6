@@ -5,7 +5,7 @@
 #include "Pattern.h"
 
 // Fabrikskit: ljudinställningar + mönster. Nya kit läggs ALLTID sist (programnumren sparas i projekt).
-namespace slagg
+namespace ad6
 {
 struct Kit
 {
@@ -19,4 +19,4 @@ const std::vector<Kit>& getKits();
 
 // Sätter alla parametrar till standard (utom Out = användarens utgångsval), sedan kitets värden och mönster.
 void applyKit (juce::AudioProcessorValueTreeState& apvts, const Kit& kit, seq::Pattern& pattern);
-} // namespace slagg
+} // namespace ad6

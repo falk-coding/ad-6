@@ -7,11 +7,11 @@
 #include "Rumble.h"
 #include "SampleLayer.h"
 
-class SlaggProcessor : public juce::AudioProcessor
+class Ad6Processor : public juce::AudioProcessor
 {
 public:
-    SlaggProcessor();
-    ~SlaggProcessor() override;
+    Ad6Processor();
+    ~Ad6Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -23,13 +23,13 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Slagg"; }
+    const juce::String getName() const override { return "AD-6"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 5.0; }
 
-    int getNumPrograms() override { return (int) slagg::getKits().size(); }
+    int getNumPrograms() override { return (int) ad6::getKits().size(); }
     int getCurrentProgram() override { return currentProgram; }
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
@@ -41,8 +41,8 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     //==============================================================================
-    slagg::seq::Pattern& getPattern() noexcept { return pattern; }
-    slagg::seq::Settings currentSettings() const;
+    ad6::seq::Pattern& getPattern() noexcept { return pattern; }
+    ad6::seq::Settings currentSettings() const;
     // Bumpas när kit eller sparat läge laddas, så att GUI:t kan rita om mönstret.
     std::atomic<int> programChangeCounter { 0 };
     // Nytt frö till slumpen (probability/humanize): samma mönster, ny variant.
@@ -72,7 +72,7 @@ public:
     // Sample-lager (meddelandetråden). Ladda/ta bort byter atomärt – ljudtråden allokerar eller väntar aldrig.
     bool loadSample (int voice, const juce::File& file, juce::String& error);
     void clearSample (int voice);
-    slagg::SamplePtr getSample (int voice) const;
+    ad6::SamplePtr getSample (int voice) const;
     // Bumpas när ett sample laddas/tas bort (GUI:t ritar om).
     std::atomic<int> sampleChangeCounter { 0 };
     // Frigör utbytta sample när ljudtråden garanterat släppt dem (anropas från GUI-timern och vid byte).
@@ -81,14 +81,14 @@ public:
 private:
     static BusesProperties makeBuses();
     void triggerVoice (int voice, float velocity);
-    void installSample (int voice, slagg::SamplePtr data);
+    void installSample (int voice, ad6::SamplePtr data);
 
-    slagg::ParamPointers params;
-    std::array<slagg::dsp::DrumVoice, slagg::dsp::numVoices> voices;
-    slagg::seq::Pattern pattern;
-    slagg::dsp::Rumble rumble;
+    ad6::ParamPointers params;
+    std::array<ad6::dsp::DrumVoice, ad6::dsp::numVoices> voices;
+    ad6::seq::Pattern pattern;
+    ad6::dsp::Rumble rumble;
     int currentProgram = 0;
-    std::vector<slagg::seq::Hit> hits;
+    std::vector<ad6::seq::Hit> hits;
 
     struct Event { int sample; int voice; float velocity; };
     std::vector<Event> events;
@@ -99,14 +99,14 @@ private:
     juce::SmoothedValue<float> masterGain;
 
     std::atomic<double> currentPpq { -1.0 };
-    std::array<std::atomic<uint32_t>, slagg::dsp::numVoices> hitCounter {};
-    std::array<std::atomic<float>, slagg::dsp::numVoices> pendingAudition {};
+    std::array<std::atomic<uint32_t>, ad6::dsp::numVoices> hitCounter {};
+    std::array<std::atomic<float>, ad6::dsp::numVoices> pendingAudition {};
 
     // Samples: ägs av meddelandetråden (under sampleLock); ljudtråden läser bara råpekarna.
     mutable juce::CriticalSection sampleLock;
-    std::array<slagg::SamplePtr, slagg::dsp::numVoices> samples;
-    std::array<std::atomic<const slagg::dsp::SampleBuffer*>, slagg::dsp::numVoices> liveSamples {};
-    struct Retired { slagg::SamplePtr data; uint64_t stamp; };
+    std::array<ad6::SamplePtr, ad6::dsp::numVoices> samples;
+    std::array<std::atomic<const ad6::dsp::SampleBuffer*>, ad6::dsp::numVoices> liveSamples {};
+    struct Retired { ad6::SamplePtr data; uint64_t stamp; };
     std::vector<Retired> retired;
     std::atomic<uint64_t> blocksDone { 0 };
 
@@ -114,5 +114,5 @@ private:
     std::atomic<double> hostLoopStart { 0 }, hostLoopEnd { 0 }, hostBpm { 120 };
     std::atomic<int> hostTsNum { 4 }, hostTsDen { 4 };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SlaggProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Ad6Processor)
 };

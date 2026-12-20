@@ -3,7 +3,7 @@
 #include "PluginProcessor.h"
 #include "Skin.h"
 
-namespace slagg::ui
+namespace ad6::ui
 {
 // Exportområdet (DAW:ns markörer eller Från/Till takt).
 struct ExportRange { double from = 0, to = 16; juce::String label, barsText; };
@@ -13,7 +13,7 @@ struct ExportRange { double from = 0, to = 16; juce::String label, barsText; };
 class VoiceStrip : public juce::Component, public juce::SettableTooltipClient, public juce::FileDragAndDropTarget
 {
 public:
-    VoiceStrip (SlaggProcessor& p, int voiceIndex);
+    VoiceStrip (Ad6Processor& p, int voiceIndex);
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -34,7 +34,7 @@ private:
     void drawSampleBox (juce::Graphics&, juce::Rectangle<float>);
     float param (const char* suffix) const;
 
-    SlaggProcessor& processor;
+    Ad6Processor& processor;
     const int voice;
     std::vector<std::unique_ptr<Control>> controls, sampleControls, sharedControls;
     juce::TextButton analogTab { "Analog" }, sampleTab { "Sample" };
@@ -42,7 +42,7 @@ private:
     juce::Rectangle<int> sampleBox, removeBox;
     int lastSampleChange = -1;
     float lastStart = -1.0f, lastDecay = -1.0f, lastBlend = -1.0f;
-    slagg::SamplePtr shownSample;
+    ad6::SamplePtr shownSample;
     std::unique_ptr<juce::FileChooser> chooser;
     uint32_t lastHits = 0;
     float flash = 0.0f;
@@ -52,14 +52,14 @@ private:
 class MidiDragSource : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    MidiDragSource (SlaggProcessor& p, uint32_t voiceMask, bool big);
+    MidiDragSource (Ad6Processor& p, uint32_t voiceMask, bool big);
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     std::function<ExportRange()> getRange;
 
 private:
-    SlaggProcessor& processor;
+    Ad6Processor& processor;
     const uint32_t mask;
     const bool big;
     bool dragging = false;
@@ -73,7 +73,7 @@ enum class EditMode { velocity = 0, probability, ratchet, nudge };
 class StepGrid : public juce::Component
 {
 public:
-    explicit StepGrid (SlaggProcessor& p);
+    explicit StepGrid (Ad6Processor& p);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -83,11 +83,11 @@ public:
 
     EditMode mode = EditMode::velocity;
     juce::Rectangle<float> cell (int voice, int step) const;
-    int rowHeight() const { return getHeight() / slagg::dsp::numVoices; }
+    int rowHeight() const { return getHeight() / ad6::dsp::numVoices; }
 
 private:
     int stepAt (float x) const;
-    SlaggProcessor& processor;
+    Ad6Processor& processor;
     int dragVoice = -1, dragStep = -1, lastPaintStep = -1;
     bool paintValue = true, wasOn = false, valueDrag = false;
     float startValue = 0.8f;
@@ -98,7 +98,7 @@ private:
 class SeqPanel : public juce::Component
 {
 public:
-    explicit SeqPanel (SlaggProcessor& p);
+    explicit SeqPanel (Ad6Processor& p);
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
@@ -114,8 +114,8 @@ private:
         std::unique_ptr<MidiDragSource> drag;
     };
 
-    SlaggProcessor& processor;
-    std::array<Row, slagg::dsp::numVoices> rows;
+    Ad6Processor& processor;
+    std::array<Row, ad6::dsp::numVoices> rows;
     StepGrid grid;
     MidiDragSource dragAll;
     juce::ComboBox rangeMode;
@@ -132,13 +132,13 @@ private:
     int lastProgram = -1;
     void selectKit (int index);
 };
-} // namespace slagg::ui
+} // namespace ad6::ui
 
-class SlaggEditor : public juce::AudioProcessorEditor, private juce::Timer
+class Ad6Editor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit SlaggEditor (SlaggProcessor&);
-    ~SlaggEditor() override;
+    explicit Ad6Editor (Ad6Processor&);
+    ~Ad6Editor() override;
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
@@ -146,23 +146,23 @@ public:
     void refreshNow() { timerCallback(); }
     void showSamplePages (bool sample) { for (auto& s : strips) s->showSamplePage (sample); }
 
-    static constexpr int earW = 36, innerW = 1120, baseWidth = innerW + 2 * earW;
+    static constexpr int earW = 0, innerW = 1120, baseWidth = innerW + 2 * earW;   // inga rackfästen (Falk Instruments-panel)
     static constexpr int voicesH = 452, seqH = 378, unitGap = 6;
     static constexpr int baseHeight = voicesH + unitGap + seqH;
 
 private:
     void timerCallback() override;
 
-    SlaggProcessor& processor;
-    slagg::ui::LookAndFeel lnf;
+    Ad6Processor& processor;
+    ad6::ui::LookAndFeel lnf;
     juce::TooltipWindow tooltipWindow { this, 700 };
     juce::Label brandHotspot;   // osynlig yta över loggan: tooltip med versionen
     juce::Component content;
-    std::vector<std::unique_ptr<slagg::ui::VoiceStrip>> strips;
-    std::vector<std::unique_ptr<slagg::ui::Control>> globals, rumbleControls;
+    std::vector<std::unique_ptr<ad6::ui::VoiceStrip>> strips;
+    std::vector<std::unique_ptr<ad6::ui::Control>> globals, rumbleControls;
     juce::Rectangle<int> rumbleArea;
-    slagg::ui::SeqPanel seqPanel;
+    ad6::ui::SeqPanel seqPanel;
     juce::Image panelTexture, grimeOverlay;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SlaggEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Ad6Editor)
 };

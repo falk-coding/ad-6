@@ -1,17 +1,36 @@
-# Slagg
+# AD-6
 
-**falk elektro** – analog-inspirerad trummaskin för mörk techno. VST3 (Mac + Windows) och AU (Mac).
+An analog-style drum machine for dark techno by **Falk Instruments**. VST3 (Mac and Windows) and AU (Mac), built with [JUCE](https://juce.com).
 
-- 10 analoga ljud: Kick, Snare, Clap, Rim, Closed hat, Open hat, Cymbal, Tom low/mid/high
-- Per ljud: Tune, Decay, Tone/Sweep, Snap/Click/Noise, Drive, Cutoff, Reso, Level, Pan, egen utgång
-- Sekvenserare: 32 steg, per steg velocity, probability, ratchet och nudge; egen längd per ljud (polymeter),
-  swing, humanize och Reroll (ny slumpvariant – det du drar till DAW:n är alltid det du hörde)
-- **Muller (rumble):** kicken in i mörk efterklang, lågpass, mättning och ducking – drivet i mörk techno
-- **Låt (song):** Evolve (varje ljud andas över minuter), Fills (fills + cymbal vid fraser), Phrase –
-  dra in en hel låt mellan markörerna och muta bara där det passar
-- 23 kit: raka, groovy (förskjutna hattar, spökslag, polymeter), rumble och 10 "Song"-kit för hela låtar
-- **Dra MIDI till DAW** per ljud eller alla (ett spår per ljud), längd från DAW:ns markörer
-- 11 utgångar: Main + en per ljud
-- MIDI in med GM-trumnoter
+## Download and install
+Get the latest version under **Releases**.
 
-Se `packaging/*/INSTALLERA.txt` för installation och snabbstart. Bygg/test: se `CLAUDE.md`.
+- **Mac:** `ad-6-mac.zip` → unzip → double-click `Install.command` (first time: right-click → Open).
+- **Windows:** `ad-6-windows.zip` → unzip → double-click `Install.bat` (accept the administrator prompt).
+
+Restart your DAW. AD-6 is under **Instruments → Falk Instruments**.
+
+## Features
+- **10 analog sounds:** Kick, Snare, Clap, Rim, Closed hat, Open hat, Cymbal, Tom low/mid/high
+- **Per sound:** Tune, Decay, Tone/Sweep, Snap/Click/Noise, Drive, Cutoff, Reso, Level, Pan and its own output
+- **Sample layer per sound:** drop a WAV/AIFF/FLAC on a strip; Blend, S.Tune, S.Start and S.Decay. Samples are stored in your project
+- **Sequencer:** 32 steps with velocity, probability, ratchet and nudge per step; its own length per sound (polymeter), swing, humanize and Reroll (a new random variation – what you drag to your DAW is always what you heard)
+- **Rumble:** the kick into a dark reverb, low-pass, saturation and ducking – the drive of dark techno
+- **Song:** Evolve (every sound breathes over minutes), Fills, Phrase and Form (intro, build, main, 32-bar break with buildup, drop, outro). SH-812 uses exactly the same song form
+- **23 kits:** straight, groovy (shifted hats, ghost notes, polymeter), rumble and 10 "Song" kits for whole tracks
+- **Drag MIDI to DAW** per sound or all (one track per sound), length from your DAW's locators
+- **11 outputs:** Main + one per sound
+- **MIDI in** with General MIDI drum notes
+
+**Formats:** VST3 (Mac and Windows) and AU (Mac). Works in Reason, Ableton, Cubase, FL Studio, Bitwig, Studio One, Reaper, Logic and GarageBand.
+
+## Development
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # -DJUCE_DIR=<local JUCE> to skip the download
+cmake --build build
+xvfb-run -a build/Ad6Tests_artefacts/Release/Ad6Tests --wav-dir samples --screenshot shot.png
+```
+The tests check every sound (44.1/96 kHz), outputs, choke, sequencer export = playback, song form, sample layers and exact state restore. CI also runs `pluginval` (strictness 10) and `auval`.
+
+## Licences
+Fonts: TeX Gyre Heros (GUST Font License), Michroma (SIL Open Font License), DejaVu Sans Mono – see `fonts/`. JUCE is used under the JUCE 8 licence. VST is a trademark of Steinberg Media Technologies GmbH.

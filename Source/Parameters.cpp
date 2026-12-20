@@ -1,6 +1,6 @@
 #include "Parameters.h"
 
-namespace slagg
+namespace ad6
 {
 namespace
 {
@@ -37,7 +37,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     global->addChild (std::make_unique<APF> (id (pid::master), "Master", Range (-36.0f, 6.0f), -3.0f, unit ("dB", 1)));
     layout.add (std::move (global));
 
-    // v0.2: standardvärdena ändrar inget (humanize 0, muller 0) – projekt från v0.1 låter som förut.
+    // v0.2: standardvärdena ändrar inget (humanize 0, rumble 0) – projekt från v0.1 låter som förut.
     auto groove = std::make_unique<juce::AudioProcessorParameterGroup> ("groove", "Groove", "|");
     groove->addChild (std::make_unique<APF> (id2 (pid::humanize), "Humanize", Range (0.0f, 1.0f), 0.0f, percent()));
     layout.add (std::move (groove));
@@ -129,4 +129,4 @@ dsp::VoiceParams ParamPointers::voiceParams (int v) const
     r.blend = x.blend->load(); r.sTune = x.sTune->load(); r.sStart = x.sStart->load(); r.sDecay = x.sDecay->load();
     return r;
 }
-} // namespace slagg
+} // namespace ad6

@@ -5,12 +5,12 @@
 
 // Parameter-ID:n. ÄNDRA ALDRIG ett ID efter första release – då tappar sparade projekt sina värden.
 // Per ljud: <prefix><Suffix>, t.ex. "kickTune", "chhDecay". Nya parametrar: standardvärde som inte ändrar ljudet.
-namespace slagg
+namespace ad6
 {
 struct VoiceInfo
 {
     const char* prefix;     // ID-prefix
-    const char* titleUtf8;  // "SVENSKA|English" (sektionsrubrik)
+    const char* titleUtf8;  // "ENGLISH" (sektionsrubrik)
     const char* shortName;  // kort namn i rutnätet och i MIDI-filer
     int midiNote;           // GM-trumnot (in och ut)
     const char* toneLabel;  // vad "Tone" heter på just det här ljudet
@@ -22,16 +22,16 @@ struct VoiceInfo
 };
 
 inline const std::array<VoiceInfo, dsp::numVoices> voiceInfo {{
-    { "kick",  "BASTRUMMA|Kick",        "Kick",       36, "Sweep", "Click",  0.85f, 0.45f, 0.45f, 0.25f },
-    { "snare", "VIRVEL|Snare",          "Snare",      38, "Tone",  "Snappy", 0.7f,  0.4f,  0.5f,  0.5f  },
-    { "clap",  "HANDKLAPP|Clap",        "Clap",       39, "Tone",  "Spread", 0.7f,  0.35f, 0.5f,  0.4f  },
-    { "rim",   "KANT|Rim",              "Rim",        37, "Tone",  "Click",  0.6f,  0.3f,  0.5f,  0.4f  },
-    { "chh",   "HIHAT STÄNGD|Closed hat","Closed hat", 42, "Tone",  "Noise",  0.55f, 0.3f,  0.5f,  0.25f },
-    { "ohh",   "HIHAT ÖPPEN|Open hat",  "Open hat",   46, "Tone",  "Noise",  0.5f,  0.4f,  0.5f,  0.25f },
-    { "cym",   "CYMBAL|Cymbal",         "Cymbal",     49, "Tone",  "Noise",  0.45f, 0.5f,  0.4f,  0.3f  },
-    { "tomL",  "TOM LÅG|Tom low",       "Tom low",    41, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
-    { "tomM",  "TOM MELLAN|Tom mid",    "Tom mid",    45, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
-    { "tomH",  "TOM HÖG|Tom high",      "Tom high",   48, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
+    { "kick",  "KICK",        "Kick",       36, "Sweep", "Click",  0.85f, 0.45f, 0.45f, 0.25f },
+    { "snare", "SNARE",          "Snare",      38, "Tone",  "Snappy", 0.7f,  0.4f,  0.5f,  0.5f  },
+    { "clap",  "CLAP",        "Clap",       39, "Tone",  "Spread", 0.7f,  0.35f, 0.5f,  0.4f  },
+    { "rim",   "RIM",              "Rim",        37, "Tone",  "Click",  0.6f,  0.3f,  0.5f,  0.4f  },
+    { "chh",   "CLOSED HAT","Closed hat", 42, "Tone",  "Noise",  0.55f, 0.3f,  0.5f,  0.25f },
+    { "ohh",   "OPEN HAT",  "Open hat",   46, "Tone",  "Noise",  0.5f,  0.4f,  0.5f,  0.25f },
+    { "cym",   "CYMBAL",         "Cymbal",     49, "Tone",  "Noise",  0.45f, 0.5f,  0.4f,  0.3f  },
+    { "tomL",  "TOM LOW",       "Tom low",    41, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
+    { "tomM",  "TOM MID",    "Tom mid",    45, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
+    { "tomH",  "TOM HIGH",      "Tom high",   48, "Sweep", "Noise",  0.7f,  0.45f, 0.4f,  0.2f  },
 }};
 
 namespace pid
@@ -113,4 +113,4 @@ struct ParamPointers
     void bind (juce::AudioProcessorValueTreeState& apvts);
     dsp::VoiceParams voiceParams (int v) const;
 };
-} // namespace slagg
+} // namespace ad6

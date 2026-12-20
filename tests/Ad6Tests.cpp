@@ -1,5 +1,5 @@
-// Slagg – automatiska tester. Körs lokalt och i CI (Linux).
-//   SlaggTests [--wav-dir DIR] [--screenshot FILE]
+// AD-6 – automatiska tester. Körs lokalt och i CI (Linux).
+//   Ad6Tests [--wav-dir DIR] [--screenshot FILE]
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/Arrangement.h"
@@ -7,7 +7,7 @@
 #include <map>
 #include <set>
 
-using namespace slagg;
+using namespace ad6;
 
 namespace
 {
@@ -28,12 +28,12 @@ void check (bool ok, const juce::String& rawWhat)
     }
 }
 
-std::unique_ptr<SlaggProcessor> makeProc()
+std::unique_ptr<Ad6Processor> makeProc()
 {
-    return std::unique_ptr<SlaggProcessor> (dynamic_cast<SlaggProcessor*> (createPluginFilter()));
+    return std::unique_ptr<Ad6Processor> (dynamic_cast<Ad6Processor*> (createPluginFilter()));
 }
 
-void setParam (SlaggProcessor& p, const juce::String& id, float value)
+void setParam (Ad6Processor& p, const juce::String& id, float value)
 {
     auto* prm = p.apvts.getParameter (id);
     jassert (prm != nullptr);
@@ -70,7 +70,7 @@ void writeWav (const juce::File& file, const juce::AudioBuffer<float>& b, double
 struct RenderResult { float peak = 0; float tailRms = 0; bool finite = true; };
 
 // Spelar en ton (MIDI) och renderar main-utgången.
-RenderResult renderVoice (SlaggProcessor& p, int voice, double sr, int block, double seconds, juce::AudioBuffer<float>* capture)
+RenderResult renderVoice (Ad6Processor& p, int voice, double sr, int block, double seconds, juce::AudioBuffer<float>* capture)
 {
     p.setPlayHead (nullptr);
     p.setRateAndBufferSizeDetails (sr, block);
@@ -416,7 +416,7 @@ void testGroove()
 
 // Spelar med transport och returnerar topp, rms och slag per ljud.
 struct TransportResult { float peak = 0; double rms = 0; bool finite = true; std::array<uint32_t, dsp::numVoices> hits {}; double end = 0; };
-TransportResult runTransport (SlaggProcessor& p, double bars, double bpm, juce::AudioBuffer<float>* capture = nullptr,
+TransportResult runTransport (Ad6Processor& p, double bars, double bpm, juce::AudioBuffer<float>* capture = nullptr,
                               double loopStart = 4.0, double loopEnd = 20.0)
 {
     PlayHead ph;
@@ -640,7 +640,7 @@ void testArrangement()
         for (const auto* e : *mf.getTrack (t))
         {
             if (e->message.isTrackNameEvent()) name = e->message.getTextFromTextMetaEvent();
-            if (name == "Sektioner" && e->message.isNoteOn())
+            if (name == "Sections" && e->message.isNoteOn())
             {
                 const double x = e->message.getTimeStamp() / tpq;
                 breakNote = breakNote || (std::abs (x - 64.0 * 4.0) < 1e-6 && e->message.getNoteNumber() == 53);
@@ -670,7 +670,7 @@ void testArrangement()
 
 void testRumble()
 {
-    std::cout << "Muller (rumble):" << std::endl;
+    std::cout << "Rumble:" << std::endl;
     // Bara kick, fyra på golvet. Energi under 250 Hz i andra halvan av varje taktslag (mellan kickarna).
     auto measure = [] (float amount)
     {
@@ -743,7 +743,7 @@ juce::File makeTestSample (const juce::File& dir, double sr)
         ph += (i < n / 2 ? 440.0 : 880.0) / sr;
         b.setSample (0, i, 0.8f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * ph));
     }
-    auto f = dir.getChildFile ("Slagg test " + juce::String ((int) sr) + ".wav");
+    auto f = dir.getChildFile ("AD-6 test " + juce::String ((int) sr) + ".wav");
     f.deleteFile();
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> out (f.createOutputStream().release());
@@ -754,7 +754,7 @@ juce::File makeTestSample (const juce::File& dir, double sr)
 }
 
 // Ett slag (MIDI) och sedan `seconds` sekunder; returnerar main L, eller utgång `bus` L.
-std::vector<float> renderHit (SlaggProcessor& p, int voice, double sr, int block, double seconds, float velocity,
+std::vector<float> renderHit (Ad6Processor& p, int voice, double sr, int block, double seconds, float velocity,
                               int bus = 0, int chokeVoice = -1, double chokeAt = 0)
 {
     p.setPlayHead (nullptr);
@@ -811,7 +811,7 @@ float peakOf (const std::vector<float>& x)
 void testSamples()
 {
     std::cout << "Sample-lager:" << std::endl;
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("SlaggSampleTest");
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Ad6SampleTest");
     dir.createDirectory();
     const auto wav44 = makeTestSample (dir, 44100.0);
     const auto wav96 = makeTestSample (dir, 96000.0);
@@ -1039,7 +1039,7 @@ void screenshot (const juce::File& file)
 {
     auto p = makeProc();
     std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
-    if (auto* e = dynamic_cast<SlaggEditor*> (ed.get()))
+    if (auto* e = dynamic_cast<Ad6Editor*> (ed.get()))
         e->refreshNow();
     const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     file.deleteFile();
@@ -1050,7 +1050,7 @@ void screenshot (const juce::File& file)
 
     // Ett Song-kit: probability-prickar, ratchet-streck, Låt-sektionen och 32-stegs hattar syns.
     p->setCurrentProgram (13);
-    if (auto* e = dynamic_cast<SlaggEditor*> (ed.get()))
+    if (auto* e = dynamic_cast<Ad6Editor*> (ed.get()))
         e->refreshNow();
     const auto img2 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     const auto file2 = file.getSiblingFile (file.getFileNameWithoutExtension() + "-kit.png");
@@ -1059,7 +1059,7 @@ void screenshot (const juce::File& file)
     check (out2.openedOk() && png.writeImageToStream (img2, out2), "kunde inte spara skärmdump 2");
 
     // Sample-sidan: tre ljud med sample (vågform, start, uttoning), resten tom dragruta.
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("SlaggShot");
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Ad6Shot");
     dir.createDirectory();
     const auto wav = makeTestSample (dir, 44100.0);
     auto kickWav = dir.getChildFile ("Kick 01.wav");
@@ -1086,7 +1086,7 @@ void screenshot (const juce::File& file)
     setParam (*p, pid::id (dsp::snare, pid::sBlend), 1.0f);
     setParam (*p, pid::id (dsp::snare, pid::sSStart), 0.2f);
     setParam (*p, pid::id (dsp::snare, pid::sSDecay), 0.6f);
-    if (auto* e = dynamic_cast<SlaggEditor*> (ed.get()))
+    if (auto* e = dynamic_cast<Ad6Editor*> (ed.get()))
     {
         e->showSamplePages (true);
         e->refreshNow();

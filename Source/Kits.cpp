@@ -1,6 +1,6 @@
 #include "Kits.h"
 
-namespace slagg
+namespace ad6
 {
 namespace
 {
@@ -153,7 +153,7 @@ const std::vector<Kit>& getKits()
             list.push_back (k);
         }
 
-        // ---------------------------------------------------------------- Muller (rumble)
+        // ---------------------------------------------------------------- Rumble
         {
             K k ("Concrete Rumble", "Rumble");
             darkKick (k, -4, 0.55f);
@@ -179,7 +179,7 @@ const std::vector<Kit>& getKits()
         {
             K k ("Warehouse 4AM", "Rumble");
             darkKick (k, -3, 0.5f);
-            // Hypnotiskt: ride på åttondelar, kant i 7 steg, muller som rullar.
+            // Hypnotiskt: ride på åttondelar, kant i 7 steg, rumble som rullar.
             k.v (cymbal, pid::sTone, 0.75f).v (cymbal, pid::sDecay, 0.3f).v (cymbal, pid::sLevel, 0.3f)
              .v (rim, pid::sTone, 0.65f).v (closedHat, pid::sDecay, 0.18f)
              .p (kick,      "X . . . X . . . X . . . X . . .")
@@ -194,7 +194,7 @@ const std::vector<Kit>& getKits()
         {
             K k ("Sparse Ritual", "Rumble");
             darkKick (k, -5, 0.6f);
-            // Brutet och glest: toms och kick med sannolikheter ovanpå tungt muller.
+            // Brutet och glest: toms och kick med sannolikheter ovanpå tung rumble.
             k.v (tomLow, pid::sTune, -7).v (tomLow, pid::sDecay, 0.55f).v (tomMid, pid::sTune, -5)
              .v (clap, pid::sDecay, 0.6f).v (clap, pid::sLevel, 0.45f)
              .p (kick,      "X . . . . . X?66 . . . X . . . . .")
@@ -383,4 +383,4 @@ void applyKit (juce::AudioProcessorValueTreeState& apvts, const Kit& kit, seq::P
             pattern.setVoiceFromString (v, kit.steps[(size_t) v]);
     pattern.seed = kit.seed;
 }
-} // namespace slagg
+} // namespace ad6

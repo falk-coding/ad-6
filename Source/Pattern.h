@@ -11,7 +11,7 @@
 // mönster alltid hamnar på samma ställe och MIDI-exporten blir identisk med uppspelningen.
 // Slumpen (probability, humanize) är deterministisk: den beror på ljud, stegets position i låten och
 // mönstrets frö. Samma takt låter alltid likadant – tills man trycker Reroll (nytt frö).
-namespace slagg::seq
+namespace ad6::seq
 {
 inline constexpr int maxSteps = 32;
 inline constexpr int maxRatchet = 4;
@@ -83,4 +83,4 @@ void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq
 // Bara ljud i voiceMask som har slag tas med. Tonlängd: 1/32 (kortare vid ratchet).
 juce::MidiFile renderMidiFile (const Pattern& p, const Settings& s, double fromPpq, double toPpq, uint32_t voiceMask,
                                double bpm, int timeSigNum, int timeSigDen);
-} // namespace slagg::seq
+} // namespace ad6::seq

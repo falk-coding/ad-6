@@ -1,6 +1,6 @@
 #include "SampleLayer.h"
 
-namespace slagg
+namespace ad6
 {
 namespace
 {
@@ -15,7 +15,7 @@ namespace
     {
         if (reader.sampleRate < 1000.0 || reader.lengthInSamples <= 0 || reader.numChannels == 0)
         {
-            error = juce::String::fromUTF8 ("Filen är tom eller trasig (empty or broken file)");
+            error = juce::String ("The file is empty or broken");
             return nullptr;
         }
         const auto maxLen = (juce::int64) (maxSampleSeconds * reader.sampleRate);
@@ -24,7 +24,7 @@ namespace
         juce::AudioBuffer<float> buf (chans, len);
         if (! reader.read (&buf, 0, len, 0, true, chans > 1))
         {
-            error = juce::String::fromUTF8 ("Kunde inte läsa ljudet (could not read audio)");
+            error = juce::String ("Could not read the audio");
             return nullptr;
         }
         auto s = std::make_shared<SampleData>();
@@ -73,7 +73,7 @@ SamplePtr loadSampleFile (const juce::File& file, juce::String& error)
     std::unique_ptr<juce::AudioFormatReader> reader (f.createReaderFor (file));
     if (reader == nullptr)
     {
-        error = juce::String::fromUTF8 ("Okänt ljudformat – använd WAV, AIFF eller FLAC (unsupported format)");
+        error = juce::String ("Unsupported format - use WAV, AIFF or FLAC");
         return nullptr;
     }
     auto s = readFrom (*reader, error);
@@ -142,4 +142,4 @@ bool isSupportedSampleFile (const juce::String& path)
 {
     return Formats().findFormatForFileExtension (juce::File (path).getFileExtension()) != nullptr;
 }
-} // namespace slagg
+} // namespace ad6

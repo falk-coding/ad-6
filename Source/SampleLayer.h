@@ -6,7 +6,7 @@
 
 // Sample-lager per ljud: läsa in WAV/AIFF/FLAC, spara inbäddat i projektet (FLAC 24 bit, base64).
 // Allt här körs i meddelandetråden (eller där värden laddar sparat läge) – aldrig i ljudtråden.
-namespace slagg
+namespace ad6
 {
 inline constexpr double maxSampleSeconds = 10.0;   // längre filer kortas (mono-mixas alltid)
 
@@ -32,4 +32,4 @@ SamplePtr sampleFromTree (const juce::ValueTree& tree);
 // Filändelser som går att dra in.
 juce::String supportedSampleWildcard();
 bool isSupportedSampleFile (const juce::String& path);
-} // namespace slagg
+} // namespace ad6

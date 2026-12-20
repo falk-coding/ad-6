@@ -3,10 +3,10 @@
 #include "Voices.h"
 #include <vector>
 
-// Muller (rumble): det klassiska "drivet" i mörk techno. Kicken skickas in i en lång, mörk efterklang,
+// Rumble: det klassiska "drivet" i mörk techno. Kicken skickas in i en lång, mörk efterklang,
 // som lågpassfiltreras, mättas och "duckas" av varje kick – så att mullret sväller upp mellan slagen
 // och ger en pumpande, rullande bas under kicken.
-namespace slagg::dsp
+namespace ad6::dsp
 {
 struct RumbleParams
 {
@@ -107,4 +107,4 @@ private:
     float duckEnv = 0, duckCoef = 0.999f;
     int quietSamples = 1 << 30;
 };
-} // namespace slagg::dsp
+} // namespace ad6::dsp

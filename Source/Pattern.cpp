@@ -5,7 +5,7 @@
 #include <cmath>
 #include <functional>
 
-namespace slagg::seq
+namespace ad6::seq
 {
 namespace
 {
@@ -488,7 +488,7 @@ juce::MidiFile renderMidiFile (const Pattern& p, const Settings& s, double fromP
         }
         // Sektioner: en ton i början av varje del (karta över låten, se falk::arr::sectionNote).
         juce::MidiMessageSequence sections;
-        nameTrack (sections, "Sektioner");
+        nameTrack (sections, "Sections");
         for (const auto& [ppq, name] : falk::arr::markers (s.arrForm, s.arrStart, s.arrEnd, bp))
         {
             if (ppq < fromPpq || ppq >= toPpq)
@@ -512,4 +512,4 @@ juce::MidiFile renderMidiFile (const Pattern& p, const Settings& s, double fromP
     }
     return file;
 }
-} // namespace slagg::seq
+} // namespace ad6::seq
