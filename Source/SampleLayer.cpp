@@ -66,7 +66,7 @@ SamplePtr loadSampleFile (const juce::File& file, juce::String& error)
 {
     if (! file.existsAsFile())
     {
-        error = juce::String::fromUTF8 ("Filen finns inte (file not found)");
+        error = "File not found";
         return nullptr;
     }
     Formats f;
