@@ -95,6 +95,7 @@ private:
 
     double sampleRate = 44100.0;
     bool hostWasPlaying = false;
+    float modWheel = 0.0f, modWheelSmoothed = 0.0f;   // MIDI CC1: tar in rumble ovanpå RUMBLE-ratten
     double expectedNextPpq = 0;
     juce::SmoothedValue<float> masterGain;
 

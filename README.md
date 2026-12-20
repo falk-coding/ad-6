@@ -20,7 +20,8 @@ Restart your DAW. AD-6 is under **Instruments → Falk Instruments**.
 - **23 kits:** straight, groovy (shifted hats, ghost notes, polymeter), rumble and 10 "Song" kits for whole tracks
 - **Drag MIDI to DAW** per sound or all (one track per sound), length from your DAW's locators
 - **11 outputs:** Main + one per sound
-- **MIDI in** with General MIDI drum notes
+- **MIDI in** with General MIDI drum notes (C1–D#2 = drum pads on most controllers, velocity sensitive)
+- **Mod wheel (CC1)** raises the Rumble amount from the knob position towards maximum
 
 **Formats:** VST3 (Mac and Windows) and AU (Mac). Works in Reason, Ableton, Cubase, FL Studio, Bitwig, Studio One, Reaper, Logic and GarageBand.
 

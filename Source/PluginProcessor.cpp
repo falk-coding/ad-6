@@ -278,6 +278,7 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
+        if (m.isControllerOfType (1)) { modWheel = (float) m.getControllerValue() / 127.0f; continue; }
         if (! m.isNoteOn())
             continue;
         for (int v = 0; v < dsp::numVoices; ++v)
@@ -323,7 +324,13 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (params.master->load(), -60.0f));
 
     dsp::RumbleParams rp;
-    rp.amount = params.rumbleAmt->load();
+    // Modulationshjulet drar upp rumble från ratten mot max (hjulet nere = exakt rattens värde).
+    modWheelSmoothed += (modWheel - modWheelSmoothed) * 0.35f;
+    if (modWheelSmoothed < 1.0e-4f && modWheel == 0.0f) modWheelSmoothed = 0.0f;
+    {
+        const float base = params.rumbleAmt->load();
+        rp.amount = base + (1.0f - base) * modWheelSmoothed;
+    }
     rp.decay = params.rumbleDecay->load();
     rp.tone = params.rumbleTone->load();
     rp.drive = params.rumbleDrive->load();
