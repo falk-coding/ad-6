@@ -15,6 +15,11 @@ namespace
         K& v (int voice, const char* suffix, float value) { kit.values.push_back ({ pid::id (voice, suffix), value }); return *this; }
         K& p (int voice, const char* steps) { kit.steps[(size_t) voice] = steps; return *this; }
         K& len (int voice, int steps) { return v (voice, pid::sLen, (float) steps); }
+        // v1.1: variation (slot 1..3 = B..D), kedja och parameterlås (step från 1, som i fönstret; låset gäller A och alla
+        // variationer som inte har egna steg för ljudet).
+        K& alt (int slot, int voice, const char* steps) { kit.variation[(size_t) slot - 1][(size_t) voice] = steps; return *this; }
+        K& chain (const char* letters, int bars = 1) { kit.chain = letters; kit.chainBars = bars; return *this; }
+        K& lk (int voice, int step, int lock, float value, int slot = 0) { kit.locks.push_back ({ slot, voice, step - 1, lock, value }); return *this; }
         K& seed (uint32_t s) { kit.seed = s; return *this; }
         K& rumble (float amt, float decay, float tone, float drive, float duck)
         {
@@ -359,13 +364,15 @@ const std::vector<Kit>& getKits()
             song (k, 0.6f, 0.35f, 2);
             list.push_back (k);
         }
+#include "KitBank.inc"
         return list;
     }();
     return kits;
 }
 
-void applyKit (juce::AudioProcessorValueTreeState& apvts, const Kit& kit, seq::Pattern& pattern)
+void applyKit (juce::AudioProcessorValueTreeState& apvts, const Kit& kit, seq::PatternBank& bank)
 {
+    auto& pattern = bank.slot[0];
     for (auto* p : apvts.processor.getParameters())
     {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p);
@@ -382,5 +389,22 @@ void applyKit (juce::AudioProcessorValueTreeState& apvts, const Kit& kit, seq::P
         if (kit.steps[(size_t) v].isNotEmpty())
             pattern.setVoiceFromString (v, kit.steps[(size_t) v]);
     pattern.seed = kit.seed;
+
+    auto setLocks = [&] (int slot)
+    {
+        for (const auto& l : kit.locks)
+            if (l.slot == slot && juce::isPositiveAndBelow (l.step, seq::maxSteps))
+                bank.slot[(size_t) slot].lock[(size_t) l.lock][(size_t) l.voice][(size_t) l.step] = l.value;
+    };
+    setLocks (0);
+    bank.copyFirstToAll();
+    for (int i = 1; i < seq::numSlots; ++i)
+    {
+        for (int v = 0; v < dsp::numVoices; ++v)
+            if (const auto& s = kit.variation[(size_t) i - 1][(size_t) v]; s.isNotEmpty())
+                bank.slot[(size_t) i].setVoiceFromString (v, s == "~" ? juce::String (".") : s);
+        setLocks (i);
+    }
+    bank.setChain (kit.chain, kit.chainBars);
 }
 } // namespace ad6

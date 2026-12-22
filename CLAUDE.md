@@ -47,8 +47,8 @@ xvfb-run -a build/Ad6Tests_artefacts/Release/Ad6Tests --wav-dir wav --screenshot
 ```
 Testerna: varje ljud (44.1/96 kHz: NaN, klipp, för tyst, klingar ut), stresstest, Main/egen utgång, choke,
 sekvenserare med DAW-transport (uppspelning = export per ljud, spårnamn, polymeter, velocity, avstängt ljud efter dragning),
-spara/ladda (även pluginval-liknande slumpvärden), sample-lager, låtform, skärmdumpar (`ad-6.png`, `-kit`, `-sample`).
-Molnmiljön kan inte bygga JUCE – CI bygger och skriver skärmdumparna i loggen (base64) för granskning.
+spara/ladda (även pluginval-liknande slumpvärden), mönster A–D/villkor/lås/egna kit, sample-lager, låtform,
+skärmdumpar (`ad-6.png`, `-kit`, `-cond`, `-lock`, `-sample`). Delkörning parallellt: `AD6_PART=K/N`. Molnmiljön kan bygga JUCE, se Kostnader.
 
 ## Release
 Push till main → `.github/workflows/build.yml`: Linux (tester + pluginval), macOS (`macos-15-intel`, universal,
@@ -68,7 +68,8 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 | Ljudmodellerna (kick, snare, clap, rim, 3 metall, 3 toms), filter, choke, sample-uppspelning | `Source/Voices.h` |
 | Sample-lager: läsa WAV/AIFF/FLAC (mono, max 10 s), inbäddning (FLAC 24 bit base64 + sökväg) | `Source/SampleLayer.*` |
 | Rumble: FDN-efterklang → lågpass → mättning → ducking från kicken | `Source/Rumble.h` |
-| Fabrikskit (ljud + mönster) – nya läggs sist | `Source/Kits.*` |
+| Fabrikskit 1–23, byggaren `K` | `Source/Kits.*` |
+| Fabrikskit 24–79 (mönster B–D, kedja, villkor, lås) – nya läggs sist | `Source/KitBank.inc` |
 | Parametrar, ljudlista (namn, GM-not, etiketter, standardvärden) | `Source/Parameters.*` |
 | Mönster, generering i PPQ, MIDI-fil (typ 1, ett spår per ljud) | `Source/Pattern.*` |
 | Ljudtråd, utgångar (Main + 10), transport, MIDI in, export, sample-byte | `Source/PluginProcessor.*` |
@@ -76,12 +77,14 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 | Skin (färger, typsnitt, rattar, knappar, LookAndFeel) | `Source/Skin.*` |
 | Installation | `packaging/mac`, `packaging/windows` |
 
-## Status (2026-12, v1.0.0)
-v1.0: ny produkt i Falk Instruments-familjen. Nya plugin-id:n (installeras som en ny plugin), engelska texter,
-nytt utseende (askgrå, mdl4-familjens rattar/knappar/displayer), produktnamn + monogram i huvudet, inga rackfästen.
-Ljudmotor, kit, sekvenserare, sample-lager och låtform oförändrade.
+## Mönster (v1.1)
+- `seq::PatternBank`: A–D + kedja. A sparas i noden "Pattern" som förut, B–D och kedjan i "Bank" (saknas den: B–D = kopior av A).
+- Ordningen i `seq::Cond` och `seq::Lock` sparas i projekt – nya sist. Allt räknas ur positionen i låten (uppspelning = export).
+- Kedjan läser alltid A:s frö; Reroll sätter samma frö på alla fyra.
+- Lås kan inte skrivas i MIDI-filer. `locksForMidi` hämtar dem ur mönstret när sekvensern är av för ljudet och DAW:en spelar noten.
+- Egna kit: `.ad6kit` i Dokument/Falk Instruments/AD-6/Kits. Out och Seq följer inte med.
 
-**Etapper kvar:**
-1. Parameter-lås per steg, villkor (1:2, fill …), mönster A/B + Fill, kedjning.
-2. Egna kit (spara/ladda), manual sv/en.
-Viktigt att Hans testar i Reason: hur dragning med flera spår beter sig och hur utgångarna dyker upp på baksidan.
+## Status (2026-12, v1.1.0)
+v1.1: parameterlås, villkor, mönster A–D med kedja, egna kit, 56 nya kit. Gamla projekt och kit spelar som i v1.0.
+
+**Kvar:** manual en/sv. Hans testar i Reason: dragning med flera spår, utgångarna på baksidan, lås via dragna klipp.

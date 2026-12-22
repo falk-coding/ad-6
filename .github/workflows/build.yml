@@ -55,7 +55,7 @@ jobs:
       - name: Skärmdumpar i loggen (för granskning utan artefaktnedladdning)
         continue-on-error: true
         run: |
-          for f in ad-6 ad-6-kit ad-6-sample; do
+          for f in ad-6 ad-6-kit ad-6-cond ad-6-lock ad-6-sample; do
             [ -f "out/$f.png" ] || continue
             echo "SHOT-BEGIN $f"; base64 -w 900 "out/$f.png"; echo "SHOT-END $f"
           done

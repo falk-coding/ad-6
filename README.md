@@ -15,9 +15,13 @@ Restart your DAW. AD-6 is under **Instruments → Falk Instruments**.
 - **Per sound:** Tune, Decay, Tone/Sweep, Snap/Click/Noise, Drive, Cutoff, Reso, Level, Pan and its own output
 - **Sample layer per sound:** drop a WAV/AIFF/FLAC on a strip; Blend, S.Tune, S.Start and S.Decay. Samples are stored in your project
 - **Sequencer:** 32 steps with velocity, probability, ratchet and nudge per step; its own length per sound (polymeter), swing, humanize and Reroll (a new random variation – what you drag to your DAW is always what you heard)
+- **Conditions per step:** 1:2 … 8:8 (which round the hit plays), FILL / !FILL (last bar of the phrase or every other bar) and 1ST (first bar of the phrase)
+- **Parameter locks:** a step can have its own Tune, Decay, Tone, Snap, Drive, Cutoff or Sample start. MIDI files cannot carry locks, but AD-6 applies them when the dragged clip plays on the pattern's grid
+- **Patterns A–D and chain:** for example A A A B, with 1–8 bars per pattern. Dragging to your DAW follows the chain. "Pattern" can be automated when the chain is off
 - **Rumble:** the kick into a dark reverb, low-pass, saturation and ducking – the drive of dark techno
 - **Song:** Evolve (every sound breathes over minutes), Fills, Phrase and Form (intro, build, main, 32-bar break with buildup, drop, outro). SH-812 uses exactly the same song form
-- **23 kits:** straight, groovy (shifted hats, ghost notes, polymeter), rumble and 10 "Song" kits for whole tracks
+- **79 kits:** straight, groove, rumble, broken, dub, industrial, minimal and 18 "Song" kits for whole tracks
+- **Your own kits:** save, load and delete at the bottom of the kit list. Files (.ad6kit) live in Documents/Falk Instruments/AD-6/Kits and include patterns, chain and samples
 - **Drag MIDI to DAW** per sound or all (one track per sound), length from your DAW's locators
 - **11 outputs:** Main + one per sound
 - **MIDI in** with General MIDI drum notes (C1–D#2 = drum pads on most controllers, velocity sensitive)

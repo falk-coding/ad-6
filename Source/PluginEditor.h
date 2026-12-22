@@ -66,7 +66,7 @@ private:
 };
 
 // Vad man redigerar när man drar på ett slag i rutnätet.
-enum class EditMode { velocity = 0, probability, ratchet, nudge };
+enum class EditMode { velocity = 0, probability, ratchet, nudge, cond, lock };
 
 // Rutnätet: ett spår per ljud, 32 steg. Klick = på/av, dra på ett slag = värdet i valt läge,
 // dubbelklick = tillbaka till standard.
@@ -82,11 +82,15 @@ public:
     void refresh();
 
     EditMode mode = EditMode::velocity;
+    int lockParam = 0;                 // seq::Lock – vilken ratt läget Lock redigerar
     juce::Rectangle<float> cell (int voice, int step) const;
     int rowHeight() const { return getHeight() / ad6::dsp::numVoices; }
 
 private:
     int stepAt (float x) const;
+    juce::RangedAudioParameter* lockTarget (int voice) const;   // ratten som låset ersätter
+    float lockNorm (int voice, int step) const;                 // 0..1, rattens värde om steget inte är låst
+    juce::String readout() const;                               // värdet som visas medan man drar
     Ad6Processor& processor;
     int dragVoice = -1, dragStep = -1, lastPaintStep = -1;
     bool paintValue = true, wasOn = false, valueDrag = false;
@@ -103,6 +107,7 @@ public:
     void resized() override;
     void refresh();
     ExportRange computeRange() const;
+    void setMode (EditMode m) { modeButtons[(size_t) m].setToggleState (true, juce::sendNotificationSync); }
 
 private:
     struct Row
@@ -125,12 +130,26 @@ private:
     juce::TextButton allOn { "Seq on" }, clearButton { "Clear" }, rerollButton { "Reroll" };
     juce::ComboBox kitBox;
     juce::TextButton prevKit { "<" }, nextKit { ">" };
-    std::array<juce::TextButton, 4> modeButtons;
+    std::array<juce::TextButton, 6> modeButtons;
+    std::array<juce::TextButton, ad6::seq::numSlots> slotButtons;
+    juce::TextButton chainButton;
+    juce::ComboBox lockBox;
+    juce::Array<juce::File> userKits;
+    std::vector<int> kitOrder;           // bläddringsordning: fabrikskit >= 0, egna kit = -(index + 1)
+    void rebuildKitList();
+    void showCurrentKit();
+    int currentUserKit() const;
+    void stepKit (int delta);
+    void kitChosen (int id);
+    void saveKitDialog();
+    void deleteKitDialog();
+    void showChainMenu();
+    void editChainDialog();
+    void refreshSlots();
     std::vector<std::unique_ptr<Control>> grooveControls, songControls;
     juce::Rectangle<int> songArea;
     juce::String lastLabel;
     int lastProgram = -1;
-    void selectKit (int index);
 };
 } // namespace ad6::ui
 
@@ -144,6 +163,7 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void refreshNow() { timerCallback(); }
+    ad6::ui::SeqPanel& getSeqPanel() noexcept { return seqPanel; }
     void showSamplePages (bool sample) { for (auto& s : strips) s->showSamplePage (sample); }
 
     static constexpr int earW = 0, innerW = 1120, baseWidth = innerW + 2 * earW;   // inga rackfästen (Falk Instruments-panel)

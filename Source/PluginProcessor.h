@@ -41,7 +41,20 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     //==============================================================================
-    ad6::seq::Pattern& getPattern() noexcept { return pattern; }
+    // Det mönster (A–D) som är valt – det som visas och redigeras i rutnätet.
+    int getSelectedSlot() const noexcept { return juce::jlimit (0, ad6::seq::numSlots - 1, (int) params.patSel->load()); }
+    ad6::seq::Pattern& getPattern() noexcept { return bank.slot[(size_t) getSelectedSlot()]; }
+    ad6::seq::PatternBank& getBank() noexcept { return bank; }
+
+    // Egna kit: ljud, mönster A–D, kedja och samples i en fil (.ad6kit). Utgångsvalen följer inte med.
+    static inline const juce::String userKitExtension { ".ad6kit" };
+    static juce::File getUserKitFolder();
+    static void setUserKitFolder (const juce::File& folder);   // för tester
+    static juce::Array<juce::File> getUserKitFiles();
+    juce::File saveUserKit (const juce::String& name);
+    bool loadUserKit (const juce::File& file);
+    juce::String getUserKitName() const { return userKitName; }
+    void forgetUserKit() { userKitName = {}; ++programChangeCounter; }
     ad6::seq::Settings currentSettings() const;
     // Bumpas när kit eller sparat läge laddas, så att GUI:t kan rita om mönstret.
     std::atomic<int> programChangeCounter { 0 };
@@ -80,17 +93,22 @@ public:
 
 private:
     static BusesProperties makeBuses();
-    void triggerVoice (int voice, float velocity);
+    void triggerVoice (int voice, float velocity, const ad6::seq::LockSet& locks);
+    ad6::seq::LockSet locksForMidi (int voice, double ppq);
+    juce::ValueTree samplesToTree() const;
+    void samplesFromTree (const juce::ValueTree& tree);
     void installSample (int voice, ad6::SamplePtr data);
 
     ad6::ParamPointers params;
     std::array<ad6::dsp::DrumVoice, ad6::dsp::numVoices> voices;
-    ad6::seq::Pattern pattern;
+    ad6::seq::PatternBank bank;
+    juce::String userKitName;
+    std::array<ad6::seq::LockSet, ad6::dsp::numVoices> activeLocks {};   // låsen från ljudets senaste slag
     ad6::dsp::Rumble rumble;
     int currentProgram = 0;
-    std::vector<ad6::seq::Hit> hits;
+    std::vector<ad6::seq::Hit> hits, lookup;
 
-    struct Event { int sample; int voice; float velocity; };
+    struct Event { int sample; int voice; float velocity; ad6::seq::LockSet locks {}; };
     std::vector<Event> events;
 
     double sampleRate = 44100.0;

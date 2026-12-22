@@ -1,5 +1,6 @@
 // AD-6 – automatiska tester. Körs lokalt och i CI (Linux).
 //   Ad6Tests [--wav-dir DIR] [--screenshot FILE]
+//   AD6_PART=K/N kör var N:te kit från K (0..N-1); övriga tester körs bara i del 0.
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/Arrangement.h"
@@ -11,7 +12,9 @@ using namespace ad6;
 
 namespace
 {
+using EditModeRef = ad6::ui::EditMode;
 int failures = 0;
+int partK = 0, partN = 1;
 
 void check (bool ok, const juce::String& rawWhat)
 {
@@ -466,7 +469,7 @@ void testKits (const juce::File& wavDir)
 {
     std::cout << "Kit:" << std::endl;
     auto p = makeProc();
-    for (int k = 0; k < p->getNumPrograms(); ++k)
+    for (int k = partK; k < p->getNumPrograms(); k += partN)
     {
         p->setCurrentProgram (k);
         const auto name = p->getProgramName (k);
@@ -480,7 +483,7 @@ void testKits (const juce::File& wavDir)
         check (r.peak < 0.97f, name + ": går för hårt in i begränsaren (topp " + juce::String (r.peak, 3) + ")");
 
         // Exporten av samma område ska ha exakt lika många slag per ljud – även med probability/ratchet/humanize.
-        const auto file = p->writeMidiExport (0.0, r.end, 0xFFFFFFFFu, "test-kit.mid");
+        const auto file = p->writeMidiExport (0.0, r.end, 0xFFFFFFFFu, "test-kit" + juce::String (partK) + ".mid");
         juce::FileInputStream in (file);
         juce::MidiFile mf;
         check (in.openedOk() && mf.readFrom (in), name + ": exporten kan inte läsas");
@@ -496,12 +499,155 @@ void testKits (const juce::File& wavDir)
         if (wavDir.exists())
             writeWav (wavDir.getChildFile ("kit " + juce::String (k + 1).paddedLeft ('0', 2) + " " + name + ".wav"), cap, 48000.0);
     }
-    check (p->getNumPrograms() >= 12, "för få kit");
+    check (p->getNumPrograms() == 79, "för få kit");
 
     // Kit behåller användarens utgångsval.
     setParam (*p, pid::id (dsp::kick, pid::sOut), 1.0f);
     p->setCurrentProgram (1);
     check (p->apvts.getRawParameterValue (pid::id (dsp::kick, pid::sOut))->load() > 0.5f, "kit nollställer utgångsvalet");
+}
+
+// v1.1: villkor, parameterlås, mönster A–D med kedja, egna kit och gamla projekt.
+void testPatterns()
+{
+    std::cout << "Mönster A-D, villkor, lås, egna kit:" << std::endl;
+    auto p = makeProc();
+    auto steps = [&p] (int voice, double from, double to)
+    {
+        std::vector<seq::Hit> h;
+        seq::generate (p->getPattern(), p->currentSettings(), from, to, 1u << voice, h);
+        std::vector<int> r;
+        for (const auto& x : h) r.push_back (juce::roundToInt (x.ppq * 4.0));
+        return r;
+    };
+    auto& bank = p->getBank();
+
+    // Villkor: 16 steg = en takt = ett varv, fraslängd 8 takter.
+    p->getPattern().setVoiceFromString (dsp::rim, "x/1:2 x/2:2 x/3:4 x/fill x/!fill x/1st x/8:8 x");
+    const int expected[] { 4, 4, 2, 1, 7, 1, 1, 8 };
+    std::array<int, 8> count {};
+    for (int s : steps (dsp::rim, 0.0, 32.0)) if (s % 16 < 8) ++count[(size_t) (s % 16)];
+    for (size_t i = 0; i < 8; ++i)
+        check (count[i] == expected[i], "villkor på steg " + juce::String ((int) i + 1) + ": " + juce::String (count[i]) + " slag, väntat " + juce::String (expected[i]));
+    const auto rim = steps (dsp::rim, 0.0, 32.0);
+    check (std::count (rim.begin(), rim.end(), 0) == 1 && std::count (rim.begin(), rim.end(), 17) == 1 && std::count (rim.begin(), rim.end(), 7 * 16 + 3) == 1
+               && std::count (rim.begin(), rim.end(), 5) == 1, "villkoren hamnar i fel takt");
+
+    // Kedja AAB, en takt per mönster: B har klapp på steg 1.
+    bank.slot[1].setVoiceFromString (dsp::clap, "x");
+    bank.slot[0].clearVoice (dsp::clap);
+    check (steps (dsp::clap, 0.0, 24.0).empty(), "utan kedja spelas B ändå");
+    bank.setChain ("aa-b", 1);
+    check (bank.chainText() == "AAB", "kedjan tolkas fel: " + bank.chainText());
+    check (steps (dsp::clap, 0.0, 24.0) == std::vector<int> { 32, 80 }, "kedjan AAB spelar B i fel takt");
+    setParam (*p, pid::patSel, 1.0f);   // vilket mönster som visas får inte påverka kedjan
+    check (steps (dsp::clap, 0.0, 24.0) == std::vector<int> { 32, 80 }, "valt mönster påverkar kedjan");
+    bank.setChain ("AB", 2);
+    check (steps (dsp::clap, 0.0, 32.0) == std::vector<int> { 32, 48, 96, 112 }, "kedja med två takter per mönster");
+    bank.setChain ("", 1);
+    check (steps (dsp::clap, 0.0, 8.0) == std::vector<int> { 0, 16 }, "utan kedja ska det valda mönstret (B) spelas");
+
+    // Uppspelning = export med kedja och villkor.
+    setParam (*p, pid::patSel, 0.0f);
+    bank.setChain ("AAB", 1);
+    const auto r = runTransport (*p, 8.0, 130.0);
+    const auto file = p->writeMidiExport (0.0, r.end, 1u << dsp::rim, "test-chain.mid");
+    juce::FileInputStream in (file);
+    juce::MidiFile mf;
+    check (in.openedOk() && mf.readFrom (in) && countNotes (mf, 1) == (int) r.hits[(size_t) dsp::rim] && r.hits[(size_t) dsp::rim] > 10,
+           "kedja: uppspelning och export skiljer sig");
+
+    // Spara/ladda allt, och ett projekt utan Bank-nod (v1.0) = kopior av A och ingen kedja.
+    bank.slot[2].lock[seq::lkCutoff][(size_t) dsp::kick][4] = 1234.5f;
+    bank.slot[2].lock[seq::lkTune][(size_t) dsp::kick][31] = -7.25f;
+    juce::MemoryBlock mb;
+    p->getStateInformation (mb);
+    auto q = makeProc();
+    q->setStateInformation (mb.getData(), (int) mb.getSize());
+    auto& qb = q->getBank();
+    check (qb.chainText() == "AAB" && qb.slot[0].cond[(size_t) dsp::rim][2].load() == seq::c3of4 && qb.slot[1].on[(size_t) dsp::clap][0].load(),
+           "kedja, villkor eller mönster B sparas inte");
+    check (std::abs (qb.slot[2].lock[seq::lkCutoff][(size_t) dsp::kick][4].load() - 1234.5f) < 0.01f
+               && std::abs (qb.slot[2].lock[seq::lkTune][(size_t) dsp::kick][31].load() + 7.25f) < 0.001f
+               && ! seq::isLocked (qb.slot[2].lock[seq::lkTune][(size_t) dsp::kick][4].load()), "parameterlåsen sparas inte");
+    if (auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+    {
+        xml->deleteAllChildElementsWithTagName ("Bank");
+        juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (qb.chainLen.load() == 0 && qb.slot[3].on[(size_t) dsp::rim][7].load() && ! qb.slot[1].on[(size_t) dsp::clap][0].load(),
+               "projekt från v1.0 laddas fel");
+    }
+
+    // Parameterlås hörs: virvel med Tune +12 på steg 9 ger ett annat ljud än steg 1, och låset släpper vid nästa slag.
+    // Samma sak när ljudet dragits till DAW:en och spelas av MIDI-noter.
+    auto lockTest = [] (bool viaMidi, float tune)
+    {
+        auto x = makeProc();
+        x->getPattern().clear();
+        x->getPattern().setVoiceFromString (dsp::tomLow, "X.......X.......");
+        if (tune != 0.0f) x->getPattern().lock[seq::lkTune][(size_t) dsp::tomLow][8] = tune;
+        setParam (*x, pid::id (dsp::tomLow, pid::sSnap), 0.0f);
+        if (viaMidi) x->voicesExported (1u << dsp::tomLow);
+        PlayHead ph;
+        ph.bpm = 120;
+        ph.playing = true;
+        const double sr = 48000.0;
+        const int block = 480;
+        x->setPlayHead (&ph);
+        x->setRateAndBufferSizeDetails (sr, block);
+        x->prepareToPlay (sr, block);
+        juce::AudioBuffer<float> buf (x->getTotalNumOutputChannels(), block);
+        juce::MidiBuffer midi;
+        std::vector<float> out;
+        for (int b = 0; b < 300; ++b)
+        {
+            ph.ppq = b * 0.02;
+            midi.clear();
+            if (viaMidi && b % 100 == 0) midi.addEvent (juce::MidiMessage::noteOn (10, voiceInfo[(size_t) dsp::tomLow].midiNote, 1.0f), 0);
+            x->processBlock (buf, midi);
+            out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + block);
+        }
+        x->setPlayHead (nullptr);
+        auto freq = [&out, sr] (double from)
+        {
+            int n = 0;
+            for (int i = (int) ((from + 0.15) * sr) + 1; i < (int) ((from + 0.45) * sr); ++i)
+                n += (out[(size_t) i - 1] < 0.0f) != (out[(size_t) i] < 0.0f) ? 1 : 0;
+            return n / 0.6;
+        };
+        return std::array<double, 3> { freq (0.0), freq (1.0), freq (2.0) };
+    };
+    for (bool midi : { false, true })
+    {
+        const auto f = lockTest (midi, 12.0f), plain = lockTest (midi, 0.0f);
+        check (f[1] > f[0] * 1.7 && f[1] < f[0] * 2.3 && std::abs (f[2] - f[0]) < f[0] * 0.1 && std::abs (plain[1] - plain[0]) < plain[0] * 0.1,
+               juce::String (midi ? "lås via MIDI" : "lås") + ": " + juce::String (f[0], 1) + " / " + juce::String (f[1], 1) + " / " + juce::String (f[2], 1) + " Hz");
+    }
+
+    // Egna kit: spara, byta, ladda. Utgångsvalet ligger kvar. Trasig fil ger fel utan krasch.
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Ad6KitTest" + juce::String (juce::Random::getSystemRandom().nextInt (1000000)));
+    Ad6Processor::setUserKitFolder (dir);
+    setParam (*p, pid::id (dsp::kick, pid::sTune), -9.0f);
+    const auto saved = p->saveUserKit ("My kit 1");
+    check (saved.existsAsFile() && Ad6Processor::getUserKitFiles().size() == 1 && p->getUserKitName() == "My kit 1", "eget kit sparas inte");
+    p->setCurrentProgram (3);
+    check (p->getUserKitName().isEmpty() && bank.chainLen.load() == 0, "fabrikskit rensar inte kedjan");
+    setParam (*p, pid::id (dsp::kick, pid::sOut), 1.0f);
+    check (p->loadUserKit (saved) && std::abs (p->apvts.getRawParameterValue (pid::id (dsp::kick, pid::sTune))->load() + 9.0f) < 0.01f
+               && bank.chainText() == "AAB" && std::abs (bank.slot[2].lock[seq::lkCutoff][(size_t) dsp::kick][4].load() - 1234.5f) < 0.01f, "eget kit laddas fel");
+    check (p->apvts.getRawParameterValue (pid::id (dsp::kick, pid::sOut))->load() > 0.5f, "eget kit ändrar utgångsvalet");
+    const auto broken = dir.getChildFile ("broken" + Ad6Processor::userKitExtension);
+    broken.replaceWithText ("<AD6Kit><PAR");
+    check (! p->loadUserKit (broken), "trasig kitfil accepteras");
+    dir.deleteRecursively();
+    Ad6Processor::setUserKitFolder ({});
+
+    // Kitnamnen är unika.
+    std::set<juce::String> names;
+    for (const auto& k : getKits()) names.insert (k.name);
+    check (names.size() == getKits().size(), "två kit har samma namn");
+    std::cout << "  klart" << std::endl;
 }
 
 void testSongs()
@@ -513,13 +659,14 @@ void testSongs()
     {
         if (! p->getProgramName (k).startsWith ("Song"))
             continue;
-        ++songs;
+        if (songs++ % partN != partK)
+            continue;
         p->setCurrentProgram (k);
         const auto name = p->getProgramName (k);
         // 5 minuter i 130 BPM = 650 taktslag = 162,5 takter.
         const double end = 650.0;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        const auto file = p->writeMidiExport (0.0, end, 0xFFFFFFFFu, "test-song.mid");
+        const auto file = p->writeMidiExport (0.0, end, 0xFFFFFFFFu, "test-song" + juce::String (partK) + ".mid");
         const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
         juce::FileInputStream in (file);
         juce::MidiFile mf;
@@ -575,7 +722,7 @@ void testSongs()
         std::cout << "  " << name.paddedRight (' ', 24) << " hihat-takter: " << distinct << " olika av " << bars
                   << ", " << minH << "–" << maxH << " slag/takt, cymbaler " << crashes << ", " << juce::String (ms, 0) << " ms" << std::endl;
     }
-    check (songs == 10, "väntade 10 Song-kit, hittade " + juce::String (songs));
+    check (songs == 18, "väntade 18 Song-kit, hittade " + juce::String (songs));
 }
 
 void testArrangement()
@@ -1058,6 +1205,27 @@ void screenshot (const juce::File& file)
     juce::FileOutputStream out2 (file2);
     check (out2.openedOk() && png.writeImageToStream (img2, out2), "kunde inte spara skärmdump 2");
 
+    // Kedja, villkor och parameterlås (kit med alla tre).
+    for (int k = 0; k < p->getNumPrograms(); ++k)
+        if (p->getProgramName (k) == "Slow Reveal") p->setCurrentProgram (k);
+    p->getBank().setChain ("AAAB", 1);
+    for (auto [mode, tag] : { std::pair { EditModeRef::cond, "-cond" }, std::pair { EditModeRef::lock, "-lock" } })
+    {
+        if (mode == EditModeRef::lock)
+            for (int i = 0; i < 16; ++i)
+                p->getPattern().lock[seq::lkTune][(size_t) dsp::closedHat][(size_t) i] = (float) (i * 3 - 24);
+        if (auto* e = dynamic_cast<Ad6Editor*> (ed.get()))
+        {
+            e->getSeqPanel().setMode (mode);
+            e->refreshNow();
+        }
+        const auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        const auto f = file.getSiblingFile (file.getFileNameWithoutExtension() + tag + ".png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        check (o.openedOk() && png.writeImageToStream (im, o), "kunde inte spara skärmdump (lägen)");
+    }
+
     // Sample-sidan: tre ljud med sample (vågform, start, uttoning), resten tom dragruta.
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Ad6Shot");
     dir.createDirectory();
@@ -1119,16 +1287,25 @@ int main (int argc, char** argv)
     if (wavDir != juce::File())
         wavDir.createDirectory();
 
-    testVoices (wavDir);
-    testOutputs();
-    testSequencer();
-    testGroove();
+    if (const auto part = juce::SystemStats::getEnvironmentVariable ("AD6_PART", ""); part.containsChar ('/'))
+    {
+        partN = juce::jmax (1, part.fromFirstOccurrenceOf ("/", false, false).getIntValue());
+        partK = juce::jlimit (0, partN - 1, part.getIntValue());
+    }
     testKits (wavDir);
     testSongs();
-    testArrangement();
-    testRumble();
-    testState();
-    testSamples();
+    if (partK == 0)
+    {
+        testVoices (wavDir);
+        testOutputs();
+        testSequencer();
+        testGroove();
+        testPatterns();
+        testArrangement();
+        testRumble();
+        testState();
+        testSamples();
+    }
     if (shot != juce::File())
         screenshot (shot);
 

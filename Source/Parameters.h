@@ -54,6 +54,9 @@ namespace pid
     // v0.4 Låtform (arrangemang): Off som standard.
     inline constexpr const char* arrForm     = "arrForm";
 
+    // v1.1 Valt mönster A–D (A som standard = som förut).
+    inline constexpr const char* patSel      = "patSel";
+
     // Per ljud (suffix)
     inline constexpr const char* sTune   = "Tune";
     inline constexpr const char* sDecay  = "Decay";
@@ -79,6 +82,7 @@ namespace pid
 
 // Samma ordning som falk::arr::Form (Arrangement.h).
 inline const juce::StringArray arrFormNames { "Off", "Classic", "Long break", "Hypnotic", "Short" };
+inline const juce::StringArray patternNames { "A", "B", "C", "D" };
 inline const juce::StringArray phraseNames { "4 bars", "8 bars", "16 bars", "32 bars" };
 inline int phraseBars (int index) { static constexpr int b[] { 4, 8, 16, 32 }; return b[juce::jlimit (0, 3, index)]; }
 
@@ -109,6 +113,7 @@ struct ParamPointers
     std::atomic<float>* rumbleDrive {}; std::atomic<float>* rumbleDuck {};
     std::atomic<float>* evolve {}; std::atomic<float>* fills {}; std::atomic<float>* phrase {};
     std::atomic<float>* arrForm {};
+    std::atomic<float>* patSel {};
 
     void bind (juce::AudioProcessorValueTreeState& apvts);
     dsp::VoiceParams voiceParams (int v) const;

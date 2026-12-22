@@ -41,16 +41,110 @@ namespace
     }
 }
 
+const char* condName (int c) noexcept
+{
+    static constexpr const char* names[numConds] { "ALWAYS", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1:8", "8:8",
+                                                   "FILL", "!FILL", "1ST" };
+    return names[std::clamp (c, 0, (int) numConds - 1)];
+}
+
+const char* lockSuffix (int l) noexcept
+{
+    static constexpr const char* s[numLocks] { pid::sTune, pid::sDecay, pid::sTone, pid::sSnap, pid::sDrive, pid::sCutoff, pid::sSStart };
+    return s[std::clamp (l, 0, (int) numLocks - 1)];
+}
+
+void LockSet::apply (dsp::VoiceParams& p) const noexcept
+{
+    float* dst[numLocks] { &p.tune, &p.decay, &p.tone, &p.snap, &p.drive, &p.cutoff, &p.sStart };
+    for (size_t i = 0; i < (size_t) numLocks; ++i)
+        if (isLocked (v[i]))
+            *dst[i] = v[i];
+}
+
+LockSet Pattern::locks (int voice, int step) const
+{
+    LockSet s;
+    for (size_t l = 0; l < (size_t) numLocks; ++l)
+        s.v[l] = lock[l][(size_t) voice][(size_t) step].load();
+    return s;
+}
+
+void Pattern::clearStep (int voice, int step)
+{
+    const auto v = (size_t) voice, i = (size_t) step;
+    on[v][i] = false;
+    velocity[v][i] = 0.8f;
+    probability[v][i] = 1.0f;
+    ratchet[v][i] = 1;
+    nudge[v][i] = 0.0f;
+    cond[v][i] = always;
+    for (auto& l : lock) l[v][i] = noLock;
+}
+
+void Pattern::copyFrom (const Pattern& o)
+{
+    for (size_t v = 0; v < (size_t) dsp::numVoices; ++v)
+        for (size_t i = 0; i < (size_t) maxSteps; ++i)
+        {
+            on[v][i] = o.on[v][i].load();
+            velocity[v][i] = o.velocity[v][i].load();
+            probability[v][i] = o.probability[v][i].load();
+            ratchet[v][i] = o.ratchet[v][i].load();
+            nudge[v][i] = o.nudge[v][i].load();
+            cond[v][i] = o.cond[v][i].load();
+            for (size_t l = 0; l < (size_t) numLocks; ++l) lock[l][v][i] = o.lock[l][v][i].load();
+        }
+    seed = o.seed.load();
+}
+
+//==============================================================================
+void PatternBank::setChain (const juce::String& letters, int bars)
+{
+    int n = 0;
+    for (auto c : letters.toUpperCase())
+        if (c >= 'A' && c < 'A' + numSlots && n < maxChain)
+            chain[(size_t) n++] = (int) (c - 'A');
+    chainBars = juce::jlimit (1, 16, bars);
+    chainLen = n;
+}
+
+juce::String PatternBank::chainText() const
+{
+    juce::String s;
+    for (int i = 0; i < chainLen.load(); ++i)
+        s << juce::String::charToString ((juce::juce_wchar) ('A' + juce::jlimit (0, numSlots - 1, chain[(size_t) i].load())));
+    return s;
+}
+
+void PatternBank::copyFirstToAll()
+{
+    for (size_t i = 1; i < slot.size(); ++i)
+        slot[i].copyFrom (slot[0]);
+}
+
+juce::ValueTree PatternBank::toTree() const
+{
+    juce::ValueTree t ("Bank");
+    t.setProperty ("chain", chainText(), nullptr);
+    t.setProperty ("chainBars", chainBars.load(), nullptr);
+    for (size_t i = 1; i < slot.size(); ++i)
+        t.appendChild (slot[i].toTree(), nullptr);
+    return t;
+}
+
+void PatternBank::fromTree (const juce::ValueTree& t)
+{
+    copyFirstToAll();
+    for (int i = 0; i < std::min (t.getNumChildren(), numSlots - 1); ++i)
+        slot[(size_t) i + 1].fromTree (t.getChild (i));
+    setChain (t.getProperty ("chain", "").toString(), t.getProperty ("chainBars", 1));
+}
+
 void Pattern::clearVoice (int v)
 {
-    for (size_t i = 0; i < (size_t) maxSteps; ++i)
-    {
-        on[(size_t) v][i] = false;
-        velocity[(size_t) v][i] = 0.8f;
-        probability[(size_t) v][i] = 1.0f;
-        ratchet[(size_t) v][i] = 1;
-        nudge[(size_t) v][i] = 0.0f;
-    }
+    for (int i = 0; i < maxSteps; ++i)
+        clearStep (v, i);
 }
 
 void Pattern::clear()
@@ -63,7 +157,7 @@ void Pattern::setVoiceFromString (int v, const juce::String& text)
 {
     clearVoice (v);
     juce::StringArray tokens;
-    if (text.containsAnyOf (" ?*<>"))
+    if (text.containsAnyOf (" ?*<>/"))
     {
         tokens = juce::StringArray::fromTokens (text, " ", "");
         tokens.removeEmptyStrings();
@@ -97,6 +191,14 @@ void Pattern::setVoiceFromString (int v, const juce::String& text)
             nudge[(size_t) v][idx] = juce::jlimit (-0.5f, 0.5f, t.substring (n + 1).getFloatValue() / 100.0f);
         if (const int n = t.indexOfChar ('<'); n >= 0)
             nudge[(size_t) v][idx] = juce::jlimit (-0.5f, 0.5f, -t.substring (n + 1).getFloatValue() / 100.0f);
+        if (const int n = t.indexOfChar ('/'); n >= 0)
+        {
+            const auto want = t.substring (n + 1).upToFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf ("*", false, false)
+                               .upToFirstOccurrenceOf (">", false, false).upToFirstOccurrenceOf ("<", false, false);
+            for (int c = 0; c < numConds; ++c)
+                if (want.equalsIgnoreCase (condName (c)))
+                    cond[(size_t) v][idx] = c;
+        }
     }
 }
 
@@ -127,6 +229,22 @@ juce::ValueTree Pattern::toTree() const
         vt.setProperty ("prob", join<float> (probability, v, pct), nullptr);
         vt.setProperty ("rat", join<int> (ratchet, v, [] (int x) { return juce::String (x); }), nullptr);
         vt.setProperty ("nudge", join<float> (nudge, v, pct), nullptr);
+        // Villkor och lås skrivs bara när de används: "steg:värde steg:värde …"
+        juce::String conds;
+        for (int i = 0; i < maxSteps; ++i)
+            if (const int c = cond[(size_t) v][(size_t) i].load(); c != always)
+                conds << i << ':' << c << ' ';
+        if (conds.isNotEmpty())
+            vt.setProperty ("cond", conds.trim(), nullptr);
+        for (int l = 0; l < numLocks; ++l)
+        {
+            juce::String s;
+            for (int i = 0; i < maxSteps; ++i)
+                if (const float x = lock[(size_t) l][(size_t) v][(size_t) i].load(); isLocked (x))
+                    s << i << ':' << juce::String (x, 4) << ' ';
+            if (s.isNotEmpty())
+                vt.setProperty ("lock" + juce::String (lockSuffix (l)), s.trim(), nullptr);
+        }
         t.appendChild (vt, nullptr);
     }
     return t;
@@ -156,6 +274,18 @@ void Pattern::fromTree (const juce::ValueTree& t)
             if (i < rats.size())     ratchet[(size_t) v][idx] = juce::jlimit (1, maxRatchet, rats[i].getIntValue());
             if (i < nudges.size())   nudge[(size_t) v][idx] = juce::jlimit (-0.5f, 0.5f, nudges[i].getFloatValue() / 100.0f);
         }
+        auto pairs = [&vt] (const juce::String& key, auto&& set)
+        {
+            for (const auto& tok : juce::StringArray::fromTokens (vt.getProperty (key).toString(), " ", ""))
+                if (const int i = tok.getIntValue(); tok.containsChar (':') && juce::isPositiveAndBelow (i, maxSteps))
+                    set ((size_t) i, tok.fromFirstOccurrenceOf (":", false, false));
+        };
+        pairs ("cond", [&] (size_t i, const juce::String& x) { cond[(size_t) v][i] = juce::jlimit (0, (int) numConds - 1, x.getIntValue()); });
+        // Samma gränser som rattarna, så att en trasig fil aldrig ger orimliga värden till ljudmotorn.
+        static constexpr float lo[numLocks] { -24, 0, 0, 0, 0, 40, 0 }, hi[numLocks] { 24, 1, 1, 1, 1, 20000, 1 };
+        for (size_t l = 0; l < (size_t) numLocks; ++l)
+            pairs ("lock" + juce::String (lockSuffix ((int) l)), [&] (size_t i, const juce::String& x)
+                   { lock[l][(size_t) v][i] = juce::jlimit (lo[l], hi[l], x.getFloatValue()); });
     }
 }
 
@@ -185,13 +315,60 @@ namespace
     }
 }
 
+namespace
+{
+    int64_t floorDiv (int64_t a, int64_t b) noexcept { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+    int chainSlot (const Settings& s, int64_t bar) noexcept
+    {
+        if (s.chainLen <= 0 || s.slots[0] == nullptr)
+            return -1;
+        return std::clamp (s.chain[(size_t) posMod (floorDiv (bar, std::max (1, s.chainBars)), std::min (s.chainLen, maxChain))], 0, numSlots - 1);
+    }
+
+    const Pattern& patternInBar (const Pattern& p, const Settings& s, int64_t bar) noexcept
+    {
+        const int i = chainSlot (s, bar);
+        return i >= 0 && s.slots[(size_t) i] != nullptr ? *s.slots[(size_t) i] : p;
+    }
+
+    bool condPasses (int c, int64_t n, int len, int64_t bar, const Settings& s) noexcept
+    {
+        const int phrase = std::max (1, s.phraseBars), inPhrase = posMod (bar, phrase);
+        const auto round = floorDiv (n, len);
+        switch (c)
+        {
+            case c1of2: return posMod (round, 2) == 0;
+            case c2of2: return posMod (round, 2) == 1;
+            case c1of3: return posMod (round, 3) == 0;
+            case c2of3: return posMod (round, 3) == 1;
+            case c3of3: return posMod (round, 3) == 2;
+            case c1of4: return posMod (round, 4) == 0;
+            case c2of4: return posMod (round, 4) == 1;
+            case c3of4: return posMod (round, 4) == 2;
+            case c4of4: return posMod (round, 4) == 3;
+            case c1of8: return posMod (round, 8) == 0;
+            case c8of8: return posMod (round, 8) == 7;
+            case condFill:    return inPhrase == phrase - 1;
+            case condNotFill: return inPhrase != phrase - 1;
+            case condFirst:   return inPhrase == 0;
+            default: return true;
+        }
+    }
+}
+
+int slotAt (const Settings& s, double ppq) noexcept
+{
+    return chainSlot (s, (int64_t) std::floor (ppq / std::max (0.25, s.barPpq) + 1.0e-9));
+}
+
 double stepStart (int64_t n, const Settings& s) noexcept
 {
     const double swing = (n % 2 != 0) ? (double) s.swing * s.stepPpq / 3.0 : 0.0;
     return (double) n * s.stepPpq + swing;
 }
 
-void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq, uint32_t voiceMask,
+void generate (const Pattern& base, const Settings& s, double fromPpq, double toPpq, uint32_t voiceMask,
                std::vector<Hit>& out)
 {
     if (s.stepPpq <= 0.0 || toPpq <= fromPpq)
@@ -201,24 +378,27 @@ void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq
     const auto first = (int64_t) std::floor (fromPpq / s.stepPpq) - 2;
     const auto last  = (int64_t) std::floor (toPpq / s.stepPpq) + 2;
     const auto start = out.size();
-    const uint32_t seed = p.seed.load();
+    // Med kedja styr A:s frö, så att det aldrig spelar roll vilket mönster som råkar visas i fönstret.
+    const uint32_t seed = (s.chainLen > 0 && s.slots[0] != nullptr ? *s.slots[0] : base).seed.load();
     const double h = std::clamp ((double) s.humanize, 0.0, 1.0);
 
     for (int64_t n = first; n <= last; ++n)
     {
+        const auto bar = (int64_t) std::floor ((double) n * s.stepPpq / s.barPpq + 1.0e-9);
+        const auto& p = patternInBar (base, s, bar);
         for (int v = 0; v < dsp::numVoices; ++v)
         {
             if ((voiceMask & (1u << v)) == 0 || ! s.enabled[(size_t) v])
                 continue;
-            const auto i = (size_t) posMod (n, std::clamp (s.length[(size_t) v], 1, maxSteps));
-            if (! p.on[(size_t) v][i].load())
+            const int len = std::clamp (s.length[(size_t) v], 1, maxSteps);
+            const auto i = (size_t) posMod (n, len);
+            if (! p.on[(size_t) v][i].load() || ! condPasses (p.cond[(size_t) v][i].load(), n, len, bar, s))
                 continue;
 
             float prob = p.probability[(size_t) v][i].load();
             // Evolve: tätheten följer en långsam kurva per ljud – hattar tunnas ut och byggs upp igen, toms kommer och går.
             if (s.evolve > 0.0f || s.fills > 0.0f)
             {
-                const auto bar = (int64_t) std::floor ((double) n * s.stepPpq / s.barPpq + 1.0e-9);
                 if (s.evolve > 0.0f)
                 {
                     const double d = density (seed, v, bar, std::max (1, s.phraseBars));
@@ -242,12 +422,13 @@ void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq
             vel = std::clamp (vel, 0.05, 1.0);
 
             const int r = std::clamp (p.ratchet[(size_t) v][i].load(), 1, maxRatchet);
+            const auto locks = p.locks (v, (int) i);
             for (int k = 0; k < r; ++k)
             {
                 const double t = t0 + (double) k * s.stepPpq / (double) r;
                 if (t < fromPpq || t >= toPpq)
                     continue;
-                out.push_back ({ t, v, (float) std::max (0.05, vel * std::pow (0.82, (double) k)) });
+                out.push_back ({ t, v, (float) std::max (0.05, vel * std::pow (0.82, (double) k)), locks });
             }
         }
     }
@@ -278,13 +459,13 @@ void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq
                 if (hash01 (seed, v, (int64_t) (t * 960.0), 0x46494C31u) > 0.35 + 0.65 * ramp)
                     continue;
                 if (t >= fromPpq && t < toPpq)
-                    out.push_back ({ t, v, (float) (0.45 + 0.55 * ramp) });
+                    out.push_back ({ t, v, (float) (0.45 + 0.55 * ramp), {} });
             }
             // Cymbal på nästa fras första slag.
             const double crash = (double) (bar + 1) * barPpq;
             if ((voiceMask & (1u << dsp::cymbal)) != 0 && s.enabled[(size_t) dsp::cymbal]
                 && crash >= fromPpq && crash < toPpq && hash01 (seed, dsp::cymbal, bar, 0x43524153u) < 0.7)
-                out.push_back ({ crash, dsp::cymbal, 0.85f });
+                out.push_back ({ crash, dsp::cymbal, 0.85f, {} });
         }
     }
 
@@ -357,12 +538,12 @@ void generate (const Pattern& p, const Settings& s, double fromPpq, double toPpq
                     if (t < fromPpq || t >= toPpq)
                         continue;
                     const double prog = ((double) sec.barInPart + (double) k / n) / (double) sec.partLength;
-                    out.push_back ({ t, dsp::snare, (float) std::clamp (0.3 + 0.7 * prog, 0.05, 1.0) });
+                    out.push_back ({ t, dsp::snare, (float) std::clamp (0.3 + 0.7 * prog, 0.05, 1.0), {} });
                 }
             }
             if (sec.drop && (voiceMask & (1u << dsp::cymbal)) != 0 && s.enabled[(size_t) dsp::cymbal]
                 && barStart >= fromPpq && barStart < toPpq)
-                out.push_back ({ barStart, dsp::cymbal, 1.0f });
+                out.push_back ({ barStart, dsp::cymbal, 1.0f, {} });
         }
     }
 

@@ -444,11 +444,43 @@ int StepGrid::stepAt (float x) const
     return juce::jlimit (0, seq::maxSteps - 1, (int) (x / ((float) getWidth() / (float) seq::maxSteps)));
 }
 
+juce::RangedAudioParameter* StepGrid::lockTarget (int v) const
+{
+    return processor.apvts.getParameter (pid::id (v, seq::lockSuffix (lockParam)));
+}
+
+float StepGrid::lockNorm (int v, int step) const
+{
+    auto* prm = lockTarget (v);
+    const float x = processor.getPattern().lock[(size_t) lockParam][(size_t) v][(size_t) step].load();
+    return seq::isLocked (x) ? prm->convertTo0to1 (x) : prm->getValue();
+}
+
+juce::String StepGrid::readout() const
+{
+    const auto& pat = processor.getPattern();
+    const auto vi = (size_t) dragVoice, si = (size_t) dragStep;
+    auto pct = [] (float x) { return juce::String (juce::roundToInt (x * 100.0f)) + " %"; };
+    switch (mode)
+    {
+        case EditMode::probability: return pct (pat.probability[vi][si].load());
+        case EditMode::ratchet:     return juce::String (pat.ratchet[vi][si].load()) + "x";
+        case EditMode::nudge:       return pct (pat.nudge[vi][si].load());
+        case EditMode::cond:        return seq::condName (pat.cond[vi][si].load());
+        case EditMode::lock:        return lockTarget (dragVoice)->getText (lockNorm (dragVoice, dragStep), 16);
+        case EditMode::velocity:
+        default:                    return pct (pat.velocity[vi][si].load());
+    }
+}
+
 void StepGrid::paint (juce::Graphics& g)
 {
     auto& pat = processor.getPattern();
     const auto s = processor.currentSettings();
-    const double ppq = processor.getCurrentPpq();
+    // Med kedja visas spelhuvudet bara när det visade mönstret är det som spelar.
+    double ppq = processor.getCurrentPpq();
+    if (const int playing = seq::slotAt (s, ppq); playing >= 0 && playing != processor.getSelectedSlot())
+        ppq = -1.0;
 
     for (int v = 0; v < dsp::numVoices; ++v)
     {
@@ -507,6 +539,31 @@ void StepGrid::paint (juce::Graphics& g)
                         g.drawLine (x, r.getY() + 2.0f, x, r.getBottom() - 2.0f, 2.0f);
                         break;
                     }
+                    case EditMode::cond:
+                    {
+                        const int c = pat.cond[vi][si].load();
+                        g.setColour (lit.withAlpha ((c == seq::always ? 0.45f : 0.12f) * alpha));
+                        g.fillRect (bar);
+                        if (c != seq::always)
+                        {
+                            const juce::String t = c == seq::condFill ? "F" : c == seq::condNotFill ? "!F" : seq::condName (c);
+                            g.setColour (colours::keyText.withAlpha (alpha));
+                            g.setFont (panelFont (12.5f));
+                            g.drawText (t, r, juce::Justification::centred, false);
+                        }
+                        break;
+                    }
+                    case EditMode::lock:
+                    {
+                        const bool set = seq::isLocked (pat.lock[(size_t) lockParam][vi][si].load());
+                        g.setColour (lit.withAlpha (0.18f * alpha));
+                        g.fillRect (bar);
+                        const float y = bar.getBottom() - bar.getHeight() * lockNorm (v, i);
+                        g.setColour (set ? colours::dispOn.withAlpha (0.95f * alpha) : colours::keyText.withAlpha (0.55f * alpha));
+                        if (set) g.fillRect (bar.withTop (juce::jmin (y, bar.getBottom() - 1.5f)));
+                        else     g.fillRect (bar.getX(), juce::jlimit (bar.getY(), bar.getBottom() - 1.5f, y), bar.getWidth(), 1.5f);
+                        break;
+                    }
                     case EditMode::velocity:
                     default:
                         g.setColour (lit.withAlpha (0.25f * alpha * probAlpha));
@@ -522,6 +579,17 @@ void StepGrid::paint (juce::Graphics& g)
                     g.setColour (juce::Colour (0xff86b4d4).withAlpha (alpha));
                     g.fillEllipse (r.getRight() - 5.5f, r.getY() + 2.0f, 3.5f, 3.5f);
                 }
+                // Nedtill: streck till vänster = villkor, till höger = parameterlås.
+                if (pat.cond[vi][si].load() != seq::always && mode != EditMode::cond)
+                {
+                    g.setColour (colours::keyText.withAlpha (0.85f * alpha));
+                    g.fillRect (r.getX() + 2.0f, r.getBottom() - 4.0f, 5.0f, 2.0f);
+                }
+                if (pat.locks (v, i).any() && mode != EditMode::lock)
+                {
+                    g.setColour (colours::dispOn.withAlpha (alpha));
+                    g.fillRect (r.getRight() - 7.0f, r.getBottom() - 4.0f, 5.0f, 2.0f);
+                }
                 if (rat > 1 && mode != EditMode::ratchet)
                 {
                     g.setColour (colours::text.withAlpha (0.8f * alpha));
@@ -535,6 +603,22 @@ void StepGrid::paint (juce::Graphics& g)
                 g.drawRect (r.expanded (0.5f), 1.2f);
             }
         }
+    }
+
+    // Värdet i klartext medan man drar.
+    if (dragVoice >= 0 && valueDrag)
+    {
+        const auto c = cell (dragVoice, dragStep);
+        auto box = juce::Rectangle<float> (64.0f, 18.0f).withCentre ({ c.getCentreX(), c.getY() - 11.0f });
+        if (box.getY() < 0.0f) box.setY (c.getBottom() + 2.0f);
+        box.setX (juce::jlimit (0.0f, (float) getWidth() - box.getWidth(), box.getX()));
+        g.setColour (colours::dispGlass);
+        g.fillRect (box);
+        g.setColour (juce::Colours::black);
+        g.drawRect (box, 1.0f);
+        g.setColour (colours::dispOn);
+        g.setFont (panelFont (12.0f, false));
+        g.drawText (readout(), box, juce::Justification::centred, false);
     }
 }
 
@@ -551,17 +635,16 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
         case EditMode::probability: startValue = pat.probability[vi][si].load(); break;
         case EditMode::ratchet:     startValue = (float) pat.ratchet[vi][si].load(); break;
         case EditMode::nudge:       startValue = pat.nudge[vi][si].load(); break;
+        case EditMode::cond:        startValue = (float) pat.cond[vi][si].load(); break;
+        case EditMode::lock:        startValue = lockNorm (dragVoice, dragStep); break;
         case EditMode::velocity:
         default:                    startValue = pat.velocity[vi][si].load(); break;
     }
     if (! wasOn)
     {
         paintValue = true;
+        pat.clearStep (dragVoice, dragStep);
         pat.on[vi][si] = true;
-        pat.velocity[vi][si] = 0.8f;
-        pat.probability[vi][si] = 1.0f;
-        pat.ratchet[vi][si] = 1;
-        pat.nudge[vi][si] = 0.0f;
         markDirty (processor);
         repaint();
     }
@@ -584,6 +667,8 @@ void StepGrid::mouseDrag (const juce::MouseEvent& e)
             case EditMode::probability: pat.probability[vi][si] = juce::jlimit (0.0f, 1.0f, startValue - dy / 80.0f); break;
             case EditMode::ratchet:     pat.ratchet[vi][si] = juce::jlimit (1, seq::maxRatchet, juce::roundToInt (startValue - dy / 14.0f)); break;
             case EditMode::nudge:       pat.nudge[vi][si] = juce::jlimit (-0.5f, 0.5f, startValue + (std::abs (dx) > std::abs (dy) ? dx : -dy) / 80.0f); break;
+            case EditMode::cond:        pat.cond[vi][si] = juce::jlimit (0, (int) seq::numConds - 1, juce::roundToInt (startValue - dy / 10.0f)); break;
+            case EditMode::lock:        pat.lock[(size_t) lockParam][vi][si] = lockTarget (dragVoice)->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, startValue - dy / 120.0f)); break;
             case EditMode::velocity:
             default:                    pat.velocity[vi][si] = juce::jlimit (0.05f, 1.0f, startValue - dy / 80.0f); break;
         }
@@ -594,6 +679,8 @@ void StepGrid::mouseDrag (const juce::MouseEvent& e)
         if (step != lastPaintStep)
         {
             lastPaintStep = step;
+            if (! pat.on[vi][(size_t) step].load())
+                pat.clearStep (dragVoice, step);
             pat.on[vi][(size_t) step] = paintValue;
         }
     }
@@ -607,9 +694,9 @@ void StepGrid::mouseUp (const juce::MouseEvent& e)
     {
         processor.getPattern().on[(size_t) dragVoice][(size_t) dragStep] = false;
         markDirty (processor);
-        repaint();
     }
     dragVoice = -1;
+    repaint();
 }
 
 void StepGrid::mouseDoubleClick (const juce::MouseEvent& e)
@@ -624,6 +711,8 @@ void StepGrid::mouseDoubleClick (const juce::MouseEvent& e)
         case EditMode::probability: pat.probability[vi][si] = 1.0f; break;
         case EditMode::ratchet:     pat.ratchet[vi][si] = 1; break;
         case EditMode::nudge:       pat.nudge[vi][si] = 0.0f; break;
+        case EditMode::cond:        pat.cond[vi][si] = seq::always; break;
+        case EditMode::lock:        pat.lock[(size_t) lockParam][vi][si] = seq::noLock; break;
         case EditMode::velocity:
         default:                    pat.velocity[vi][si] = 0.8f; break;
     }
@@ -635,7 +724,7 @@ void StepGrid::refresh()
 {
     const double ppq = processor.getCurrentPpq();
     const auto s = processor.currentSettings();
-    int hash = 0;
+    int hash = processor.getSelectedSlot() * 7919 + s.chainLen;
     for (int v = 0; v < dsp::numVoices; ++v)
         hash = hash * 31 + s.length[(size_t) v] * 2 + (s.enabled[(size_t) v] ? 1 : 0);
     const int prog = processor.programChangeCounter.load();
@@ -714,46 +803,68 @@ SeqPanel::SeqPanel (Ad6Processor& p)
 
     // Kit (färdiga ljud + mönster), grupperade per kategori.
     {
-        const auto& kits = getKits();
-        juce::StringArray cats;
-        for (const auto& k : kits)
-            cats.addIfNotAlreadyThere (k.category);
-        for (const auto& c : cats)
-        {
-            kitBox.addSectionHeading (c);
-            for (int i = 0; i < (int) kits.size(); ++i)
-                if (kits[(size_t) i].category == c)
-                    kitBox.addItem (kits[(size_t) i].name, i + 1);
-        }
+        rebuildKitList();
         kitBox.setTextWhenNothingSelected ("Kit");
-        kitBox.setTooltip ("Factory kits: sounds + pattern. The output choices (Out) are kept.");
-        kitBox.onChange = [this] { if (kitBox.getSelectedId() > 0) selectKit (kitBox.getSelectedId() - 1); };
+        kitBox.setTooltip ("Kits: sounds + patterns. Save, delete and find your own at the bottom of the list. The output choices (Out) are kept.");
+        kitBox.onChange = [this] { if (kitBox.getSelectedId() > 0) kitChosen (kitBox.getSelectedId()); };
         addAndMakeVisible (kitBox);
-        prevKit.onClick = [this] { selectKit (juce::jmax (0, processor.getCurrentProgram() - 1)); };
-        nextKit.onClick = [this] { selectKit (juce::jmin (processor.getNumPrograms() - 1, processor.getCurrentProgram() + 1)); };
+        prevKit.onClick = [this] { stepKit (-1); };
+        nextKit.onClick = [this] { stepKit (1); };
         addAndMakeVisible (prevKit);
         addAndMakeVisible (nextKit);
     }
 
     // Redigeringsläge för rutnätet.
     {
-        const char* names[] { "Velocity", "Prob", "Ratchet", "Nudge" };
+        const char* names[] { "Velocity", "Prob", "Ratchet", "Nudge", "Cond", "Lock" };
         const char* tips[] {
             "Drag a hit up/down: velocity. Double-click = 80 %.",
             "Drag up/down: probability that the hit plays. Double-click = 100 %.",
             "Drag up/down: 1-4 quick hits in the step (ratchet). Double-click = 1.",
-            "Drag sideways: slightly before/after the beat (nudge). Double-click = on the beat." };
-        for (int i = 0; i < 4; ++i)
+            "Drag sideways: slightly before/after the beat (nudge). Double-click = on the beat.",
+            "Drag up/down: when the hit plays. 1:2 = first of every two rounds, FILL = last bar of the phrase, 1ST = its first bar. Double-click = always.",
+            "Drag up/down: this step gets its own value for the knob chosen below. Double-click = follow the knob again." };
+        for (int i = 0; i < 6; ++i)
         {
             auto& b = modeButtons[(size_t) i];
             b.setButtonText (names[i]);
             b.setTooltip (juce::String::fromUTF8 (tips[i]));
             b.setClickingTogglesState (true);
             b.setRadioGroupId (4711);
-            b.onClick = [this, i] { grid.mode = (EditMode) i; grid.repaint(); };
+            b.onClick = [this, i] { grid.mode = (EditMode) i; resized(); grid.repaint(); };
             addAndMakeVisible (b);
         }
         modeButtons[0].setToggleState (true, juce::dontSendNotification);
+
+        const char* knobs[] { "Tune", "Decay", "Tone / Sweep", "Snap / Click / Noise", "Drive", "Cutoff", "Sample start" };
+        for (int i = 0; i < seq::numLocks; ++i)
+            lockBox.addItem ("Lock: " + juce::String (knobs[i]), i + 1);
+        lockBox.setSelectedId (1, juce::dontSendNotification);
+        lockBox.setTooltip ("The knob that the Lock mode edits per step");
+        lockBox.onChange = [this] { grid.lockParam = juce::jmax (0, lockBox.getSelectedId() - 1); grid.repaint(); };
+        addChildComponent (lockBox);
+    }
+
+    // Mönster A–D och kedja.
+    {
+        for (int i = 0; i < seq::numSlots; ++i)
+        {
+            auto& b = slotButtons[(size_t) i];
+            b.setClickingTogglesState (true);
+            b.setTooltip ("Show and edit pattern " + patternNames[i] + ". Without a chain this is also the pattern that plays.");
+            b.onClick = [this, i]
+            {
+                if (auto* prm = processor.apvts.getParameter (pid::patSel))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 ((float) i));
+                refreshSlots();
+                grid.repaint();
+            };
+            addAndMakeVisible (b);
+        }
+        chainButton.setTooltip ("Chain: play the patterns after each other, for example A A A B. Also: copy a pattern.");
+        chainButton.onClick = [this] { showChainMenu(); };
+        addAndMakeVisible (chainButton);
+        refreshSlots();
     }
 
     // Groove och Låt (song): rattarna ovanför rutnätet.
@@ -785,11 +896,240 @@ SeqPanel::SeqPanel (Ad6Processor& p)
     addAndMakeVisible (clearButton);
 }
 
-void SeqPanel::selectKit (int index)
+//==============================================================================
+// Kit: fabrikens per kategori, egna och åtgärder. ID = programnummer + 1, så listans ordning påverkar inte sparade projekt.
+namespace { constexpr int userKitBase = 10000, saveKitId = 9001, deleteKitId = 9002, openFolderId = 9003; }
+
+void SeqPanel::rebuildKitList()
 {
-    processor.setCurrentProgram (index);
-    kitBox.setSelectedId (index + 1, juce::dontSendNotification);
+    kitBox.clear (juce::dontSendNotification);
+    kitOrder.clear();
+    userKits = Ad6Processor::getUserKitFiles();
+    if (! userKits.isEmpty())
+    {
+        kitBox.addSectionHeading ("My kits");
+        for (int i = 0; i < userKits.size(); ++i)
+        {
+            kitBox.addItem (userKits[i].getFileNameWithoutExtension(), userKitBase + i);
+            kitOrder.push_back (-(i + 1));
+        }
+    }
+    const auto& kits = getKits();
+    juce::StringArray cats;
+    for (const auto& k : kits)
+        cats.addIfNotAlreadyThere (k.category);
+    for (const auto& c : cats)
+    {
+        kitBox.addSectionHeading (c);
+        for (int i = 0; i < (int) kits.size(); ++i)
+            if (kits[(size_t) i].category == c)
+            {
+                kitBox.addItem (kits[(size_t) i].name, i + 1);
+                kitOrder.push_back (i);
+            }
+    }
+    kitBox.addSeparator();
+    kitBox.addItem ("Save kit...", saveKitId);
+    kitBox.addItem ("Delete kit...", deleteKitId);
+    kitBox.addItem ("Open kit folder", openFolderId);
+}
+
+int SeqPanel::currentUserKit() const
+{
+    const auto legal = juce::File::createLegalFileName (processor.getUserKitName());
+    for (int i = 0; i < userKits.size() && legal.isNotEmpty(); ++i)
+        if (userKits[i].getFileNameWithoutExtension() == legal)
+            return i;
+    return -1;
+}
+
+void SeqPanel::showCurrentKit()
+{
+    const int user = currentUserKit();
+    kitBox.setItemEnabled (deleteKitId, user >= 0);
+    if (user >= 0)
+        kitBox.setSelectedId (userKitBase + user, juce::dontSendNotification);
+    else if (processor.getUserKitName().isNotEmpty())
+        kitBox.setText (processor.getUserKitName(), juce::dontSendNotification);   // filen finns inte på den här datorn
+    else
+        kitBox.setSelectedId (processor.getCurrentProgram() + 1, juce::dontSendNotification);
+}
+
+void SeqPanel::kitChosen (int id)
+{
+    if (id == saveKitId)          saveKitDialog();
+    else if (id == deleteKitId)   deleteKitDialog();
+    else if (id == openFolderId)
+    {
+        const auto folder = Ad6Processor::getUserKitFolder();
+        folder.createDirectory();
+        folder.revealToUser();
+    }
+    else if (id >= userKitBase)
+    {
+        const auto file = userKits[id - userKitBase];
+        if (! processor.loadUserKit (file))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "AD-6", "Could not load " + file.getFileName());
+        else
+            markDirty (processor);
+    }
+    else
+        processor.setCurrentProgram (id - 1);
+    showCurrentKit();
+    refreshSlots();
     grid.repaint();
+}
+
+void SeqPanel::stepKit (int delta)
+{
+    const int n = (int) kitOrder.size();
+    const int user = currentUserKit();
+    const auto it = std::find (kitOrder.begin(), kitOrder.end(), user >= 0 ? -(user + 1) : processor.getCurrentProgram());
+    const int pos = it == kitOrder.end() ? 0 : (int) (it - kitOrder.begin());
+    const int entry = kitOrder[(size_t) ((pos + delta + n) % n)];
+    kitChosen (entry >= 0 ? entry + 1 : userKitBase - entry - 1);
+}
+
+void SeqPanel::saveKitDialog()
+{
+    auto suggested = processor.getUserKitName();
+    if (suggested.isEmpty())
+        suggested = processor.getProgramName (processor.getCurrentProgram()) + " 2";
+    auto* window = new juce::AlertWindow ("Save kit", "Sounds, patterns A-D, chain and samples.\nSaved in "
+                                              + Ad6Processor::getUserKitFolder().getFullPathName(),
+                                          juce::MessageBoxIconType::NoIcon, this);
+    window->setLookAndFeel (&getLookAndFeel());
+    window->addTextEditor ("name", suggested);
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<SeqPanel> safe (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, window] (int result)
+    {
+        const auto name = window->getTextEditorContents ("name").trim();
+        if (result != 1 || safe == nullptr || name.isEmpty())
+            return;
+        auto save = [safe, name]
+        {
+            if (safe == nullptr)
+                return;
+            if (safe->processor.saveUserKit (name) == juce::File())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "AD-6",
+                                                        "Could not save in " + Ad6Processor::getUserKitFolder().getFullPathName());
+            safe->rebuildKitList();
+            safe->showCurrentKit();
+        };
+        const auto target = Ad6Processor::getUserKitFolder().getChildFile (juce::File::createLegalFileName (name) + Ad6Processor::userKitExtension);
+        if (! target.existsAsFile())
+            return save();
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Overwrite?").withMessage ("\"" + name + "\" already exists.")
+                                          .withButton ("Overwrite").withButton ("Cancel"),
+                                      [save] (int r) { if (r == 1) save(); });
+    }), true);
+}
+
+void SeqPanel::deleteKitDialog()
+{
+    const int index = currentUserKit();
+    if (index < 0)
+        return;
+    const auto file = userKits[index];
+    juce::Component::SafePointer<SeqPanel> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle ("Move kit to trash?").withMessage ("\"" + file.getFileNameWithoutExtension() + "\"")
+                                      .withButton ("Move to trash").withButton ("Cancel"),
+                                  [safe, file] (int r)
+    {
+        if (r != 1 || safe == nullptr)
+            return;
+        file.moveToTrash();
+        safe->processor.forgetUserKit();   // ljudet ligger kvar, men hör inte längre till en fil
+        safe->rebuildKitList();
+        safe->showCurrentKit();
+    });
+}
+
+//==============================================================================
+void SeqPanel::showChainMenu()
+{
+    auto& bank = processor.getBank();
+    const auto now = bank.chainText();
+    const int bars = bank.chainBars.load();
+    static const char* const chains[] { "", "AB", "AAAB", "AABB", "AABA", "ABAC", "AAABAAAC", "ABCD", "AAAAAAAB" };
+    juce::PopupMenu m, len, copy;
+    bool listed = false;
+    m.addSectionHeader ("Chain");
+    for (int i = 0; i < (int) std::size (chains); ++i)
+    {
+        listed = listed || now == chains[i];
+        m.addItem (1 + i, i == 0 ? juce::String ("Off (play the selected pattern)") : juce::String (chains[i]), true, now == chains[i]);
+    }
+    m.addItem (50, "Custom...", true, ! listed);
+    static constexpr int lengths[] { 1, 2, 4, 8 };
+    for (int b : lengths)
+        len.addItem (100 + b, juce::String (b) + (b == 1 ? " bar" : " bars"), true, b == bars);
+    m.addSubMenu ("Bars per pattern", len);
+    m.addSeparator();
+    const int shown = processor.getSelectedSlot();
+    for (int i = 0; i < seq::numSlots; ++i)
+        copy.addItem (200 + i, "to " + patternNames[i], i != shown);
+    m.addSubMenu ("Copy pattern " + patternNames[shown], copy);
+
+    juce::Component::SafePointer<SeqPanel> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (chainButton), [safe, shown] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        auto& b = safe->processor.getBank();
+        if (r == 50)       return safe->editChainDialog();
+        if (r >= 200)      b.slot[(size_t) (r - 200)].copyFrom (b.slot[(size_t) shown]);
+        else if (r >= 100) b.chainBars = r - 100;
+        else               b.setChain (chains[r - 1], b.chainBars.load());
+        markDirty (safe->processor);
+        safe->refreshSlots();
+        safe->grid.repaint();
+    });
+}
+
+void SeqPanel::editChainDialog()
+{
+    auto* window = new juce::AlertWindow ("Chain", "Up to 16 letters, A-D. Example: AABAACAD", juce::MessageBoxIconType::NoIcon, this);
+    window->setLookAndFeel (&getLookAndFeel());
+    window->addTextEditor ("chain", processor.getBank().chainText());
+    window->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<SeqPanel> safe (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, window] (int result)
+    {
+        if (result != 1 || safe == nullptr)
+            return;
+        auto& b = safe->processor.getBank();
+        b.setChain (window->getTextEditorContents ("chain"), b.chainBars.load());
+        markDirty (safe->processor);
+        safe->refreshSlots();
+    }), true);
+}
+
+void SeqPanel::refreshSlots()
+{
+    const auto s = processor.currentSettings();
+    const double ppq = processor.getCurrentPpq();
+    const int playing = ppq >= 0.0 ? seq::slotAt (s, ppq) : -1, shown = processor.getSelectedSlot();
+    for (int i = 0; i < seq::numSlots; ++i)
+    {
+        auto& b = slotButtons[(size_t) i];
+        b.setToggleState (i == shown, juce::dontSendNotification);
+        // Med kedja: punkter runt bokstaven = det mönster som spelar just nu.
+        const auto t = i == playing ? juce::String::fromUTF8 ("\xc2\xb7") + patternNames[i] + juce::String::fromUTF8 ("\xc2\xb7") : patternNames[i];
+        if (b.getButtonText() != t)
+            b.setButtonText (t);
+    }
+    auto text = processor.getBank().chainText();
+    if (text.length() > 8)
+        text = text.substring (0, 7) + juce::String::fromUTF8 ("\xe2\x80\xa6");
+    text = text.isEmpty() ? juce::String ("Chain: off") : text + " x" + juce::String (s.chainBars);
+    if (chainButton.getButtonText() != text)
+        chainButton.setButtonText (text);
 }
 
 ExportRange SeqPanel::computeRange() const
@@ -899,9 +1239,24 @@ void SeqPanel::resized()
     right.removeFromTop (5);
     {
         auto row = right.removeFromTop (24);
-        const int w = row.getWidth() / 4;
-        for (auto& b : modeButtons)
-            b.setBounds (row.removeFromLeft (w).reduced (1, 0));
+        for (auto& b : slotButtons)
+            b.setBounds (row.removeFromLeft (41).reduced (1, 0));
+        chainButton.setBounds (row.withTrimmedLeft (4).reduced (1, 0));
+    }
+    right.removeFromTop (5);
+    for (size_t first : { (size_t) 0, (size_t) 3 })
+    {
+        auto row = right.removeFromTop (24);
+        const int w = row.getWidth() / 3;
+        for (size_t i = first; i < first + 3; ++i)
+            modeButtons[i].setBounds (row.removeFromLeft (w).reduced (1, 0));
+        right.removeFromTop (2);
+    }
+    lockBox.setVisible (grid.mode == EditMode::lock);
+    if (lockBox.isVisible())
+    {
+        right.removeFromTop (3);
+        lockBox.setBounds (right.removeFromTop (24));
     }
     right.removeFromTop (5);
     rangeMode.setBounds (right.removeFromTop (24));
@@ -924,10 +1279,11 @@ void SeqPanel::resized()
 void SeqPanel::refresh()
 {
     grid.refresh();
+    refreshSlots();
     if (const int prog = processor.programChangeCounter.load(); prog != lastProgram)
     {
         lastProgram = prog;
-        kitBox.setSelectedId (processor.getCurrentProgram() + 1, juce::dontSendNotification);
+        showCurrentKit();
     }
     const auto range = computeRange();
     if (range.label != lastLabel)

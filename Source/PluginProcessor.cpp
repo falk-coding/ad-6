@@ -23,6 +23,7 @@ Ad6Processor::Ad6Processor()
     params.bind (apvts);
     events.reserve (512);
     hits.reserve (512);
+    lookup.reserve (64);
 }
 
 Ad6Processor::~Ad6Processor()
@@ -48,6 +49,7 @@ void Ad6Processor::reset()
     for (auto& v : voices)
         v.reset();
     rumble.reset();
+    activeLocks.fill ({});
     hostWasPlaying = false;
     currentPpq = -1.0;
 }
@@ -79,6 +81,12 @@ seq::Settings Ad6Processor::currentSettings() const
     s.arrForm = (int) params.arrForm->load();
     s.arrStart = hostHasLoop.load() ? hostLoopStart.load() : 0.0;
     s.arrEnd = hostHasLoop.load() ? hostLoopEnd.load() : 0.0;
+    for (size_t i = 0; i < bank.slot.size(); ++i)
+        s.slots[i] = &bank.slot[i];
+    s.chainLen = bank.chainLen.load();
+    s.chainBars = bank.chainBars.load();
+    for (size_t i = 0; i < s.chain.size(); ++i)
+        s.chain[i] = bank.chain[i].load();
     for (int v = 0; v < dsp::numVoices; ++v)
     {
         s.length[(size_t) v] = (int) params.voice[(size_t) v].len->load();
@@ -105,11 +113,33 @@ void Ad6Processor::audition (int voice, float velocity)
         pendingAudition[(size_t) voice] = velocity;
 }
 
-void Ad6Processor::triggerVoice (int v, float velocity)
+// MIDI utifrån: när ljudet dragits till DAW:en (sekvensern avstängd för det) följer mönstrets parameterlås ändå med,
+// så att klippet låter som sekvensern gjorde. Slaget paras ihop med närmaste steg i mönstret.
+seq::LockSet Ad6Processor::locksForMidi (int v, double ppq)
+{
+    auto s = currentSettings();
+    if (s.enabled[(size_t) v])
+        return {};
+    s.enabled.fill (true);
+    s.arrForm = 0;
+    s.fills = s.evolve = 0.0f;
+    lookup.clear();
+    seq::generate (getPattern(), s, ppq - 0.04, ppq + 0.04, 1u << v, lookup);
+    const seq::Hit* best = nullptr;
+    for (const auto& h : lookup)
+        if (best == nullptr || std::abs (h.ppq - ppq) < std::abs (best->ppq - ppq))
+            best = &h;
+    return best != nullptr ? best->locks : seq::LockSet {};
+}
+
+void Ad6Processor::triggerVoice (int v, float velocity, const seq::LockSet& locks)
 {
     if (params.voice[(size_t) v].mute->load() > 0.5f)
         return;
-    voices[(size_t) v].trigger (velocity, params.voiceParams (v));
+    activeLocks[(size_t) v] = locks;
+    auto vp = params.voiceParams (v);
+    locks.apply (vp);
+    voices[(size_t) v].trigger (velocity, vp);
     if (v == dsp::closedHat)
         voices[(size_t) dsp::openHat].choke();   // stängd hihat stryper den öppna
     if (v == dsp::kick)
@@ -123,7 +153,7 @@ juce::File Ad6Processor::writeMidiExport (double fromPpq, double toPpq, uint32_t
     auto settings = currentSettings();
     settings.arrStart = fromPpq;   // dragningen: låtformen sträcks över just det dragna området
     settings.arrEnd = toPpq;
-    const auto midi = seq::renderMidiFile (pattern, settings, fromPpq, toPpq, voiceMask,
+    const auto midi = seq::renderMidiFile (bank.slot[(size_t) getSelectedSlot()], settings, fromPpq, toPpq, voiceMask,
                                            host.bpm, host.timeSigNum, host.timeSigDen);
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AD-6");
     dir.createDirectory();
@@ -142,7 +172,8 @@ void Ad6Processor::setCurrentProgram (int index)
     if (! juce::isPositiveAndBelow (index, (int) kits.size()))
         return;
     currentProgram = index;
-    applyKit (apvts, kits[(size_t) index], pattern);
+    applyKit (apvts, kits[(size_t) index], bank);
+    userKitName = {};
     ++programChangeCounter;
 }
 
@@ -154,7 +185,9 @@ const juce::String Ad6Processor::getProgramName (int index)
 
 void Ad6Processor::reroll()
 {
-    pattern.seed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7FFFFFFF) | 1u;
+    const auto seed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7FFFFFFF) | 1u;
+    for (auto& p : bank.slot)
+        p.seed = seed;
     ++programChangeCounter;
 }
 
@@ -262,10 +295,10 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         expectedNextPpq = end;
 
         hits.clear();
-        seq::generate (pattern, currentSettings(), genStart, end, 0xFFFFFFFFu, hits);
+        seq::generate (getPattern(), currentSettings(), genStart, end, 0xFFFFFFFFu, hits);
         for (const auto& h : hits)
             events.push_back ({ juce::jlimit (0, numSamples - 1, (int) std::floor ((h.ppq - start) / ppqPerSample)),
-                                h.voice, h.velocity });
+                                h.voice, h.velocity, h.locks });
         currentPpq = start;
     }
     else
@@ -283,14 +316,16 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             continue;
         for (int v = 0; v < dsp::numVoices; ++v)
             if (voiceInfo[(size_t) v].midiNote == m.getNoteNumber())
-                events.push_back ({ meta.samplePosition, v, m.getFloatVelocity() });
+                events.push_back ({ meta.samplePosition, v, m.getFloatVelocity(),
+                                    playing && ppq.hasValue() ? locksForMidi (v, *ppq + meta.samplePosition * bpm / 60.0 / sampleRate)
+                                                              : seq::LockSet {} });
     }
     midi.clear();
 
     // Klick i GUI:t.
     for (int v = 0; v < dsp::numVoices; ++v)
         if (const float a = pendingAudition[(size_t) v].exchange (0.0f); a > 0.0f)
-            events.push_back ({ 0, v, a });
+            events.push_back ({ 0, v, a, {} });
 
     std::stable_sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.sample < b.sample; });
 
@@ -303,6 +338,7 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     {
         vp[(size_t) v] = params.voiceParams (v);
         voices[(size_t) v].setSample (liveSamples[(size_t) v].load (std::memory_order_acquire));
+        activeLocks[(size_t) v].apply (vp[(size_t) v]);   // låsta värden ligger kvar tills ljudet slår igen
         voices[(size_t) v].setup (vp[(size_t) v]);
 
         // Egen utgång om ljudet ställts på "Own" och värden har den aktiv, annars Main.
@@ -349,7 +385,7 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     {
         while (next < events.size() && events[next].sample <= i)
         {
-            triggerVoice (events[next].voice, events[next].velocity);
+            triggerVoice (events[next].voice, events[next].velocity, events[next].locks);
             ++next;
         }
         const float g = masterGain.getNextValue();
@@ -387,23 +423,130 @@ juce::AudioProcessorEditor* Ad6Processor::createEditor()
     return new Ad6Editor (*this);
 }
 
+juce::ValueTree Ad6Processor::samplesToTree() const
+{
+    juce::ValueTree st ("Samples");
+    const juce::ScopedLock sl (sampleLock);
+    for (int v = 0; v < dsp::numVoices; ++v)
+        if (samples[(size_t) v] != nullptr)
+            st.appendChild (sampleToTree (*samples[(size_t) v], v), nullptr);
+    return st;
+}
+
+void Ad6Processor::samplesFromTree (const juce::ValueTree& st)
+{
+    std::array<SamplePtr, dsp::numVoices> loaded {};
+    for (const auto& c : st)
+    {
+        const int v = c.getProperty ("voice", -1);
+        if (juce::isPositiveAndBelow (v, dsp::numVoices))
+            loaded[(size_t) v] = sampleFromTree (c);
+    }
+    for (int v = 0; v < dsp::numVoices; ++v)
+        if (loaded[(size_t) v] != getSample (v))
+            installSample (v, loaded[(size_t) v]);
+}
+
+//==============================================================================
+// Egna kit
+namespace
+{
+    juce::File& userKitFolderOverride()
+    {
+        static juce::File folder;
+        return folder;
+    }
+
+    // Hör till användarens mixer och pågående arbete, inte till kitet.
+    bool keptOutsideKit (const juce::String& id) { return id.endsWith (pid::sOut) || id.endsWith (pid::sSeq); }
+}
+
+juce::File Ad6Processor::getUserKitFolder()
+{
+    if (userKitFolderOverride() != juce::File())
+        return userKitFolderOverride();
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("Falk Instruments").getChildFile ("AD-6").getChildFile ("Kits");
+}
+
+void Ad6Processor::setUserKitFolder (const juce::File& folder) { userKitFolderOverride() = folder; }
+
+juce::Array<juce::File> Ad6Processor::getUserKitFiles()
+{
+    auto files = getUserKitFolder().findChildFiles (juce::File::findFiles, false, "*" + userKitExtension);
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+    {
+        return a.getFileNameWithoutExtension().compareNatural (b.getFileNameWithoutExtension()) < 0;
+    });
+    return files;
+}
+
+juce::File Ad6Processor::saveUserKit (const juce::String& rawName)
+{
+    const auto name = juce::File::createLegalFileName (rawName.trim());
+    const auto folder = getUserKitFolder();
+    if (name.isEmpty() || ! folder.createDirectory())
+        return {};
+    juce::ValueTree kit ("AD6Kit");
+    kit.setProperty ("name", rawName.trim(), nullptr);
+    kit.setProperty ("version", AD6_VERSION, nullptr);
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && ! keptOutsideKit (rp->getParameterID()))
+        {
+            juce::ValueTree t ("PARAM");
+            t.setProperty ("id", rp->getParameterID(), nullptr);
+            t.setProperty ("value", rp->convertFrom0to1 (rp->getValue()), nullptr);
+            kit.appendChild (t, nullptr);
+        }
+    kit.appendChild (bank.slot[0].toTree(), nullptr);
+    kit.appendChild (bank.toTree(), nullptr);
+    kit.appendChild (samplesToTree(), nullptr);
+
+    const auto file = folder.getChildFile (name + userKitExtension);
+    const auto xml = kit.createXml();
+    if (xml == nullptr || ! xml->writeTo (file))
+        return {};
+    userKitName = rawName.trim();
+    ++programChangeCounter;
+    return file;
+}
+
+bool Ad6Processor::loadUserKit (const juce::File& file)
+{
+    const auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName ("AD6Kit"))
+        return false;
+    const auto kit = juce::ValueTree::fromXml (*xml);
+    for (auto* p : getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p);
+        if (rp == nullptr || rp->getParameterID().endsWith (pid::sOut))
+            continue;
+        const auto t = kit.getChildWithProperty ("id", rp->getParameterID());   // saknas (äldre kit) = standardvärde
+        rp->setValueNotifyingHost (t.isValid() ? rp->convertTo0to1 ((float) t.getProperty ("value")) : rp->getDefaultValue());
+    }
+    bank.slot[0].fromTree (kit.getChildWithName ("Pattern"));
+    bank.fromTree (kit.getChildWithName ("Bank"));
+    samplesFromTree (kit.getChildWithName ("Samples"));
+    userKitName = kit.getProperty ("name", file.getFileNameWithoutExtension()).toString();
+    ++programChangeCounter;
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    return true;
+}
+
 void Ad6Processor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("version", AD6_VERSION, nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     state.removeChild (state.getChildWithName ("Pattern"), nullptr);
-    state.appendChild (pattern.toTree(), nullptr);
+    state.appendChild (bank.slot[0].toTree(), nullptr);
+    state.removeChild (state.getChildWithName ("Bank"), nullptr);
+    state.appendChild (bank.toTree(), nullptr);
+    state.setProperty ("userKit", userKitName, nullptr);
     // Sample-lagren: sökväg + inbäddad ljuddata (projektet fungerar på en annan dator).
     state.removeChild (state.getChildWithName ("Samples"), nullptr);
-    {
-        juce::ValueTree st ("Samples");
-        const juce::ScopedLock sl (sampleLock);
-        for (int v = 0; v < dsp::numVoices; ++v)
-            if (samples[(size_t) v] != nullptr)
-                st.appendChild (sampleToTree (*samples[(size_t) v], v), nullptr);
-        state.appendChild (st, nullptr);
-    }
+    state.appendChild (samplesToTree(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -417,21 +560,16 @@ void Ad6Processor::setStateInformation (const void* data, int sizeInBytes)
             auto tree = juce::ValueTree::fromXml (*xml);
             const auto pt = tree.getChildWithName ("Pattern");
             if (pt.isValid())
-                pattern.fromTree (pt);
+                bank.slot[0].fromTree (pt);
             tree.removeChild (pt, nullptr);
+            const auto bt = tree.getChildWithName ("Bank");
+            bank.fromTree (bt);
+            tree.removeChild (bt, nullptr);
+            userKitName = tree.getProperty ("userKit", "").toString();
             // Samples: saknas noden (äldre projekt) = inga samples.
             const auto st = tree.getChildWithName ("Samples");
-            std::array<SamplePtr, dsp::numVoices> loaded {};
-            for (const auto& c : st)
-            {
-                const int v = c.getProperty ("voice", -1);
-                if (juce::isPositiveAndBelow (v, dsp::numVoices))
-                    loaded[(size_t) v] = sampleFromTree (c);
-            }
+            samplesFromTree (st);
             tree.removeChild (st, nullptr);
-            for (int v = 0; v < dsp::numVoices; ++v)
-                if (loaded[(size_t) v] != getSample (v))
-                    installSample (v, loaded[(size_t) v]);
             currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) tree.getProperty ("program", 0));
             apvts.replaceState (tree);
             ++programChangeCounter;
