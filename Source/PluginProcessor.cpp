@@ -143,7 +143,7 @@ void Ad6Processor::triggerVoice (int v, float velocity, const seq::LockSet& lock
     if (v == dsp::closedHat)
         voices[(size_t) dsp::openHat].choke();   // stängd hihat stryper den öppna
     if (v == dsp::kick)
-        rumble.duckTrigger ((float) (60.0 / hostBpm.load()) * 0.5f);   // mullret sväller tillbaka på en halv taktslag
+        rumble.kick (voices[(size_t) v].hitLevel(), 15.0 / hostBpm.load(), (int) params.rate->load() == 2 ? params.swing->load() : 0.0f);
     hitCounter[(size_t) v].fetch_add (1);
 }
 
@@ -403,9 +403,10 @@ void Ad6Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             dest[(size_t) (2 * v + 1)][i] += x * panR[(size_t) v];
         }
         // Mullret följer kickens utgång (Main eller kickens egen).
-        const float r = rumble.process (kickDry, rp) * g;
-        dest[0][i] += r;
-        dest[1][i] += r;
+        const auto& k = voices[(size_t) dsp::kick];
+        const auto r = rumble.process (kickDry, rp, k.isActive(), k.oscPhase(), k.oscHz());
+        dest[0][i] += r.l * g;
+        dest[1][i] += r.r * g;
     }
 
     // Mjuk begränsning så att inget klipper hårt.

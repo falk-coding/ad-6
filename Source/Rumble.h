@@ -3,108 +3,158 @@
 #include "Voices.h"
 #include <vector>
 
-// Rumble: det klassiska "drivet" i mörk techno. Kicken skickas in i en lång, mörk efterklang,
-// som lågpassfiltreras, mättas och "duckas" av varje kick – så att mullret sväller upp mellan slagen
-// och ger en pumpande, rullande bas under kicken.
+// Rumble (omgjord i v1.1): den rullande basen mellan kickarna i mörk techno.
+//   1. Sub: en ton på kickens egen tonhöjd som pulserar på 16-delarna efter varje kick. Fasen är låst till kickens
+//      svans, så de två förstärker varandra i stället för att släcka ut varandra.
+//   2. Rum: kickens anslag i en tät, mörk efterklang (stereo, utan botten) som ger smuts och djup runt suben.
+// Båda viker undan när kicken slår. Amount är ren nivå, efter mättningen.
 namespace ad6::dsp
 {
 struct RumbleParams
 {
     float amount = 0;     // 0..1 (0 = av)
-    float decay = 0.5f;   // 0..1 -> 0,8–8 s efterklang
-    float tone = 160;     // Hz, lågpassfiltrets brytfrekvens
-    float drive = 0.4f;   // 0..1 mättning
-    float duck = 0.7f;    // 0..1 hur mycket varje kick trycker ner mullret
+    float decay = 0.5f;   // 0..1: korta, separata pulser -> sammanhängande matta (och längre rum)
+    float tone = 160;     // Hz, lågpass: bara sub -> mer övertoner och rum
+    float drive = 0.4f;   // 0..1 mättning (samma toppnivå, mer övertoner)
+    float duck = 0.7f;    // 0..1 hur mycket kicken trycker undan mullret
 };
 
 class Rumble
 {
 public:
+    struct Out { float l = 0, r = 0; };
+
     void prepare (float sampleRate)
     {
         sr = sampleRate;
-        // Fyra fördröjningslinjer (ömsesidigt "ojämna" längder) – ett litet FDN-rum.
-        static constexpr float ms[] { 37.1f, 43.7f, 53.3f, 61.9f };
-        for (size_t i = 0; i < 4; ++i)
-        {
+        static constexpr float ms[numLines] { 31.3f, 37.9f, 43.1f, 53.7f, 61.1f, 71.9f, 83.3f, 97.7f };
+        for (size_t i = 0; i < numLines; ++i)
             lines[i].assign ((size_t) std::max (8.0f, ms[i] * 0.001f * sr) + 1, 0.0f);
-            pos[i] = 0;
-            damp[i] = 0;
-        }
         reset();
     }
 
     void reset()
     {
         for (auto& l : lines) std::fill (l.begin(), l.end(), 0.0f);
+        pos.fill (0);
         damp.fill (0);
         lastDecay = -1.0f;
-        lp.reset(); lp2.reset(); hp.reset();
-        duckEnv = 0;
+        for (auto* f : { &roomIn, &subLp, &subLp2, &subHp, &roomLpL, &roomLpR, &roomHpL, &roomHpR }) f->reset();
+        amt = env = target = duckEnv = phase = offset = level = 0;
+        pulse = numPulses;
+        sinceKick = 0;
     }
 
-    // Kallas när kicken slår. releaseSeconds: hur snabbt mullret sväller tillbaka (följer tempot).
-    void duckTrigger (float releaseSeconds) noexcept
+    // Kicken slår. strength: velocity och Level. sixteenth: sekunder. swing: 0..1 som sekvenserarens.
+    void kick (float strength, double sixteenth, float swing) noexcept
     {
-        duckEnv = 1.0f;
-        duckCoef = std::exp (-1.0f / std::max (0.01f, releaseSeconds * 0.35f * sr));
+        level = strength;
+        step = std::max (0.02, sixteenth) * sr;
+        swingDelay = (double) swing * step / 3.0;
+        sinceKick = 0;
+        pulse = 0;
+        target = 0;
+        duckHold = (int) (0.45 * step);
+        ducking = true;
+        offset = phase - std::floor (phase);          // glid in i kickens nya fas i stället för att hoppa
+        if (offset > 0.5f) offset -= 1.0f;
     }
 
-    bool isQuiet() const noexcept { return quietSamples > (int) sr; }
-
-    // in: kickens torra signal (mono). Returnerar mullret (mono).
-    float process (float in, const RumbleParams& p) noexcept
+    // in: kickens torra signal. kickPhase/kickHz: kickens oscillator (fasen gäller bara när kickActive).
+    Out process (float in, const RumbleParams& p, bool kickActive, float kickPhase, float kickHz) noexcept
     {
-        if (p.amount <= 0.0001f && isQuiet())
-            return 0.0f;
-
-        if (std::abs (p.decay - lastDecay) > 1.0e-6f)
+        amt += 0.002f * (p.amount - amt);
+        if (p.amount <= 0.0001f && amt < 1.0e-4f)
         {
-            lastDecay = p.decay;
-            const float t60 = 0.8f * std::pow (10.0f, std::clamp (p.decay, 0.0f, 1.0f));   // 0,8–8 s
-            for (size_t i = 0; i < 4; ++i)
+            amt = 0;
+            if (p.amount <= 0.0f) { pulse = numPulses; target = env = 0; return {}; }
+        }
+
+        // ---- pulser: 16-delarna efter kicken, stigande in mot nästa slag. Utan ny kick klingar de ut.
+        const float dec = std::clamp (p.decay, 0.0f, 1.0f);
+        if (pulse < numPulses && (double) sinceKick >= (pulse + 1) * step + (pulse % 2 == 0 ? swingDelay : 0.0))
+        {
+            static constexpr float shape[] { 0.72f, 0.86f, 1.0f };
+            target = pulse < 3 ? shape[pulse] : 0.8f * std::pow (0.35f + 0.5f * dec, (float) (pulse - 2));
+            rising = true;
+            ++pulse;
+        }
+        ++sinceKick;
+        if (rising)
+        {
+            env += (target * 1.05f - env) * (1.0f - std::exp (-1.0f / (0.008f * sr)));
+            if (env >= target) rising = false;
+        }
+        else
+            env *= std::exp (-1.0f / (float) (step * (0.28 + 2.2 * dec * dec)));
+
+        // ---- ducking: ner på några millisekunder, håll under kickens kropp, upp igen före första pulsen
+        if (ducking && --duckHold <= 0) ducking = false;
+        duckEnv += ((ducking ? 1.0f : 0.0f) - duckEnv) * (1.0f - std::exp (-1.0f / (ducking ? 0.003f * sr : (float) (0.22 * step))));
+        const float duck = 1.0f - std::clamp (p.duck, 0.0f, 1.0f) * duckEnv;
+
+        // ---- sub
+        if (kickActive)
+        {
+            offset *= std::exp (-1.0f / (0.02f * sr));
+            phase = kickPhase + offset;
+        }
+        else
+        {
+            phase += kickHz / sr;
+            if (phase >= 1.0f) phase -= 1.0f;
+        }
+        const float d = std::clamp (p.drive, 0.0f, 1.0f), g = 1.0f + 7.0f * d * d, bias = 0.35f * d;
+        const float cut = std::max (p.tone, kickHz * 1.4f);
+        float sub = (std::tanh (g * std::sin (twoPi * phase) * env + bias) - std::tanh (bias)) / std::tanh (g);
+        sub = subLp.process (sub, cut, 0.7f, sr)[0];
+        sub = subLp2.process (sub, cut, 0.6f, sr)[0];
+        sub = subHp.process (sub, 24.0f, 0.7f, sr)[2];
+
+        // ---- rum
+        if (std::abs (dec - lastDecay) > 1.0e-6f)
+        {
+            lastDecay = dec;
+            const float t60 = 0.35f * std::pow (8.0f, dec);   // 0,35–2,8 s
+            for (size_t i = 0; i < numLines; ++i)
                 gains[i] = std::pow (10.0f, -3.0f * (float) lines[i].size() / (t60 * sr));
         }
-        const float send = in * p.amount * 0.6f;
-
-        // FDN: läs, blanda med Hadamard-matris, dämpa diskanten, skriv tillbaka.
-        std::array<float, 4> o {};
-        for (size_t i = 0; i < 4; ++i)
-            o[i] = lines[i][pos[i]];
-        const float a = o[0] + o[1], b = o[0] - o[1], c = o[2] + o[3], d = o[2] - o[3];
-        const std::array<float, 4> mixed { (a + c) * 0.5f, (b + d) * 0.5f, (a - c) * 0.5f, (b - d) * 0.5f };
-        for (size_t i = 0; i < 4; ++i)
+        const float send = roomIn.process (in, 90.0f, 0.7f, sr)[2] * 0.5f;
+        std::array<float, numLines> o {};
+        float sum = 0;
+        for (size_t i = 0; i < numLines; ++i) sum += o[i] = lines[i][pos[i]];
+        for (size_t i = 0; i < numLines; ++i)
         {
-            damp[i] += 0.35f * (mixed[i] - damp[i]);              // mörk efterklang
+            damp[i] += 0.3f * (o[i] - sum * (2.0f / (float) numLines) - damp[i]);   // Householder-matris, mörk
             lines[i][pos[i]] = send + damp[i] * gains[i];
             if (++pos[i] >= lines[i].size()) pos[i] = 0;
         }
-        float wet = (o[0] + o[1] + o[2] + o[3]) * 0.5f;
+        const float roomCut = std::min (p.tone * 2.2f, 1200.0f), rg = 1.0f + 5.0f * d;
+        auto room = [&] (float x, Svf& lp, Svf& hp)
+        {
+            x = std::tanh (lp.process (x, roomCut, 0.7f, sr)[0] * rg) / std::sqrt (rg);
+            return hp.process (x, 80.0f, 0.7f, sr)[2];       // bottnen är subens: mono och ren
+        };
+        const float rl = room (o[0] - o[2] + o[4] - o[6], roomLpL, roomHpL);
+        const float rr = room (o[1] - o[3] + o[5] - o[7], roomLpR, roomHpR);
 
-        // Bara det låga: 24 dB lågpass, mättning, bort med likström/infraljud.
-        wet = lp.process (wet, p.tone, 0.7f, sr)[0];
-        wet = lp2.process (wet, p.tone, 0.7f, sr)[0];
-        const float g = 1.0f + p.drive * 8.0f;
-        wet = std::tanh (wet * g * 2.0f) / std::sqrt (g);
-        wet = hp.process (wet, 32.0f, 0.7f, sr)[2];
-
-        // Ducking: varje kick trycker ner mullret, som sedan sväller upp till nästa slag.
-        const float gain = 1.0f - std::clamp (p.duck, 0.0f, 1.0f) * duckEnv;
-        duckEnv *= duckCoef;
-
-        const float out = wet * gain * 1.1f;
-        quietSamples = std::abs (out) < 1.0e-5f && std::abs (in) < 1.0e-5f ? quietSamples + 1 : 0;
-        return out;
+        const float gain = amt * duck;
+        const float s = sub * 0.55f * level;                 // rummet följer redan kickens nivå
+        return { gain * (s + 0.55f * rl), gain * (s + 0.55f * rr) };
     }
 
 private:
+    static constexpr size_t numLines = 8;
+    static constexpr int numPulses = 11;
     float sr = 44100.0f;
-    std::array<std::vector<float>, 4> lines;
-    std::array<size_t, 4> pos {};
-    std::array<float, 4> damp {}, gains {};
-    float lastDecay = -1.0f;
-    Svf lp, lp2, hp;
-    float duckEnv = 0, duckCoef = 0.999f;
-    int quietSamples = 1 << 30;
+    std::array<std::vector<float>, numLines> lines;
+    std::array<size_t, numLines> pos {};
+    std::array<float, numLines> damp {}, gains {};
+    Svf roomIn, subLp, subLp2, subHp, roomLpL, roomLpR, roomHpL, roomHpR;
+    float lastDecay = -1.0f, amt = 0, env = 0, target = 0, duckEnv = 0, phase = 0, offset = 0, level = 0;
+    double step = 5000.0, swingDelay = 0;
+    int pulse = numPulses, duckHold = 0;
+    int64_t sinceKick = 0;
+    bool rising = false, ducking = false;
 };
 } // namespace ad6::dsp

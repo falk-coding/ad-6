@@ -67,7 +67,7 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 |---|---|
 | Ljudmodellerna (kick, snare, clap, rim, 3 metall, 3 toms), filter, choke, sample-uppspelning | `Source/Voices.h` |
 | Sample-lager: läsa WAV/AIFF/FLAC (mono, max 10 s), inbäddning (FLAC 24 bit base64 + sökväg) | `Source/SampleLayer.*` |
-| Rumble: FDN-efterklang → lågpass → mättning → ducking från kicken | `Source/Rumble.h` |
+| Rumble (omgjord v1.1): stämd sub på 16-delarna, faslåst till kicken, + mörkt stereorum utan botten; ducking | `Source/Rumble.h` |
 | Fabrikskit 1–23, byggaren `K` | `Source/Kits.*` |
 | Fabrikskit 24–79 (mönster B–D, kedja, villkor, lås) – nya läggs sist | `Source/KitBank.inc` |
 | Parametrar, ljudlista (namn, GM-not, etiketter, standardvärden) | `Source/Parameters.*` |
@@ -85,6 +85,7 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 - Egna kit: `.ad6kit` i Dokument/Falk Instruments/AD-6/Kits. Out och Seq följer inte med.
 
 ## Status (2026-12, v1.1.0)
-v1.1: parameterlås, villkor, mönster A–D med kedja, egna kit, 56 nya kit. Gamla projekt och kit spelar som i v1.0.
+v1.1: parameterlås, villkor, mönster A–D med kedja, egna kit, 56 nya kit. Gamla projekt och kit spelar som i v1.0, utom Rumble
+som är omgjord från grunden (Hans: den gamla lät dåligt – den var ostämd och Amount styrde inte nivån).
 
 **Kvar:** manual en/sv. Hans testar i Reason: dragning med flera spår, utgångarna på baksidan, lås via dragna klipp.

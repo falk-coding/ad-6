@@ -818,33 +818,71 @@ void testArrangement()
 void testRumble()
 {
     std::cout << "Rumble:" << std::endl;
-    // Bara kick, fyra på golvet. Energi under 250 Hz i andra halvan av varje taktslag (mellan kickarna).
-    auto measure = [] (float amount)
+    // Kort kick, fyra på golvet, 120 BPM i 48 kHz: ett taktslag = 24000 sampel, en 16-del = 6000.
+    struct M { double between = 0; std::array<double, 4> sixteenth {}; float peak = 0; bool finite = true; double hz = 0; };
+    auto measure = [] (float amount, float decay = 0.35f, float tune = 0.0f, float kickDecay = 0.2f)
     {
         auto p = makeProc();
         p->getPattern().clear();
         p->getPattern().setVoiceFromString (dsp::kick, "X . . .");
         setParam (*p, pid::id (dsp::kick, pid::sLen), 4.0f);
-        setParam (*p, pid::id (dsp::kick, pid::sDecay), 0.2f);
+        setParam (*p, pid::id (dsp::kick, pid::sDecay), kickDecay);
+        setParam (*p, pid::id (dsp::kick, pid::sTune), tune);
         setParam (*p, pid::rumbleAmt, amount);
+        setParam (*p, pid::rumbleDecay, decay);
         juce::AudioBuffer<float> cap;
         const auto r = runTransport (*p, 4.0, 120.0, &cap);
-        // 120 BPM, 48 kHz: ett taktslag = 24000 sampel. Mät 2:a halvan av slag 4–16.
-        double between = 0;
-        for (int beat = 3; beat < 16; ++beat)
-            for (int i = 0; i < 12000; ++i)
+        M m;
+        m.peak = r.peak;
+        m.finite = r.finite;
+        for (int beat = 4; beat < 16; ++beat)
+            for (int i = 0; i < 24000; ++i)
             {
-                const float x = cap.getSample (0, beat * 24000 + 12000 + i);
-                between += x * x;
+                const double x = 0.5 * (cap.getSample (0, beat * 24000 + i) + cap.getSample (1, beat * 24000 + i));
+                m.sixteenth[(size_t) (i / 6000)] += x * x;
             }
-        return std::make_tuple (between, r.peak, r.finite);
+        for (auto& e : m.sixteenth) e = std::sqrt (e / (12.0 * 6000.0));
+        m.between = std::sqrt ((m.sixteenth[2] * m.sixteenth[2] + m.sixteenth[3] * m.sixteenth[3]) / 2.0);
+        // Starkaste frekvensen 20–150 Hz i andra halvan av slagen.
+        double best = 0;
+        for (double f = 20.0; f < 150.0; f += 0.5)
+        {
+            double sum = 0;
+            for (int beat = 4; beat < 16; ++beat)
+            {
+                double re = 0, im = 0;
+                for (int i = 12000; i < 24000; i += 8)
+                {
+                    const double a = 2.0 * juce::MathConstants<double>::pi * f * i / 48000.0, x = cap.getSample (0, beat * 24000 + i);
+                    re += x * std::cos (a); im += x * std::sin (a);
+                }
+                sum += re * re + im * im;
+            }
+            if (sum > best) { best = sum; m.hz = f; }
+        }
+        return m;
     };
-    const auto [offE, offPeak, offFinite] = measure (0.0f);
-    const auto [onE, onPeak, onFinite] = measure (0.8f);
-    std::cout << "  energi mellan kickarna: av " << juce::String (offE, 4) << ", på " << juce::String (onE, 4) << std::endl;
-    check (onFinite && offFinite, "mullret ger NaN/Inf");
-    check (onE > offE * 20.0 + 1.0, "mullret hörs inte mellan kickarna");
-    check (onPeak <= 0.98f, "mullret klipper");
+    const auto off = measure (0.0f), quarter = measure (0.25f), half = measure (0.5f), full = measure (1.0f);
+    auto db = [] (double a, double b) { return 20.0 * std::log10 (a / (b + 1.0e-9) + 1.0e-9); };
+    std::cout << "  nivå mellan kickarna: 0 % " << juce::String (off.between, 4) << ", 25 % " << juce::String (quarter.between, 4)
+              << ", 50 % " << juce::String (half.between, 4) << ", 100 % " << juce::String (full.between, 4) << std::endl;
+    check (off.finite && full.finite && full.peak <= 0.98f, "mullret ger NaN/Inf eller klipper");
+    check (off.between < 0.005 && quarter.between > 0.02, "Rumble hörs inte mellan kickarna");
+    check (std::abs (db (half.between, quarter.between) - 6.0) < 1.5 && std::abs (db (full.between, half.between) - 6.0) < 2.0,
+           "Amount styr inte nivån jämnt");
+    // Rullar: varje 16-del är starkare än den förra, in mot nästa kick.
+    check (half.sixteenth[1] < half.sixteenth[2] && half.sixteenth[2] < half.sixteenth[3], "pulserna växer inte mot nästa slag");
+    // Stämt efter kicken, också när den stäms om.
+    const auto up = measure (0.5f, 0.35f, 5.0f);
+    std::cout << "  ton: " << half.hz << " Hz (kick 48), +5 halvtoner: " << up.hz << " Hz (kick 64.1)" << std::endl;
+    check (std::abs (half.hz - 48.0) < 2.5 && std::abs (up.hz - 64.1) < 3.0, "Rumble är inte stämt efter kicken");
+    // Lång kick: rumble får aldrig släcka ut kickens svans.
+    for (float t : { -5.0f, -3.0f, 0.0f, 2.0f })
+    {
+        const auto dry = measure (0.0f, 0.5f, t, 0.6f), wet = measure (0.4f, 0.5f, t, 0.6f);
+        check (wet.between > dry.between * 1.05, "Rumble släcker ut en lång kick vid Tune " + juce::String (t)
+                   + " (" + juce::String (dry.between, 4) + " -> " + juce::String (wet.between, 4) + ")");
+    }
 }
 
 void testState()

@@ -122,6 +122,11 @@ public:
         sPlaying = false;
     }
 
+    // För Rumble: kickens oscillator och slagets nivå.
+    float oscPhase() const noexcept { return phase1; }
+    float oscHz() const noexcept { return baseHz; }
+    float hitLevel() const noexcept { return velGain * params.level; }
+
     bool isActive() const noexcept { return amp > 1.0e-5f || noiseEnv > 1.0e-5f || sPlaying; }
 
     // Sätts i början av varje block (ljudtråden). Nytt sample = det som spelar tystnar.
