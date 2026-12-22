@@ -1220,6 +1220,32 @@ void testSamples()
     dir.deleteRecursively();
 }
 
+void testGuide()
+{
+    std::cout << "Hjälpsidan:" << std::endl;
+    auto p = makeProc();
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto& panel = dynamic_cast<Ad6Editor&> (*ed).getGuide();
+    for (const auto& b : falk::guide::verify (panel, *p)) check (false, "hjälpsidan: " + b);
+    std::cout << "  " << panel.getBook().topics.size() << " sidor" << std::endl;
+}
+
+void screenshotGuide (juce::AudioProcessorEditor& ed, Ad6Editor& e, const juce::File& file)
+{
+    e.clickLogo();
+    for (auto [q, tag] : { std::pair { "", "-help" }, std::pair { "how do I make it darker", "-ask" } })
+    {
+        e.getGuide().setQuestion (q);
+        const auto im = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+        const auto f = file.getSiblingFile (file.getFileNameWithoutExtension() + tag + ".png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        juce::PNGImageFormat png;
+        check (o.openedOk() && png.writeImageToStream (im, o), "kunde inte spara skärmdump (hjälp)");
+    }
+    e.clickLogo();
+}
+
 void screenshot (const juce::File& file)
 {
     auto p = makeProc();
@@ -1232,6 +1258,8 @@ void screenshot (const juce::File& file)
     juce::PNGImageFormat png;
     check (out.openedOk() && png.writeImageToStream (img, out), "kunde inte spara skärmdump");
     std::cout << "Skärmdump: " << file.getFullPathName() << " (" << img.getWidth() << "x" << img.getHeight() << ")" << std::endl;
+
+    if (auto* e = dynamic_cast<Ad6Editor*> (ed.get())) screenshotGuide (*ed, *e, file);
 
     // Ett Song-kit: probability-prickar, ratchet-streck, Låt-sektionen och 32-stegs hattar syns.
     p->setCurrentProgram (13);
@@ -1343,6 +1371,7 @@ int main (int argc, char** argv)
         testRumble();
         testState();
         testSamples();
+        testGuide();
     }
     if (shot != juce::File())
         screenshot (shot);

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <BinaryData.h>
 
 using namespace ad6;
 
@@ -1319,6 +1320,7 @@ Ad6Editor::Ad6Editor (Ad6Processor& p) : AudioProcessorEditor (&p), processor (p
     content.addAndMakeVisible (seqPanel);
     brandHotspot.setTooltip (juce::String::fromUTF8 ("Falk Instruments  \xc2\xb7  AD-6 v") + AD6_VERSION);
     content.addAndMakeVisible (brandHotspot);
+    buildGuide();
     addAndMakeVisible (content);
     content.setInterceptsMouseClicks (false, true);
 
@@ -1330,6 +1332,47 @@ Ad6Editor::Ad6Editor (Ad6Processor& p) : AudioProcessorEditor (&p), processor (p
     setResizeLimits (baseWidth / 2, baseHeight / 2, baseWidth * 2, baseHeight * 2);
     setSize (baseWidth, baseHeight);
     startTimerHz (30);
+}
+
+// Hjälpsidan bakom Falk-loggan.
+void Ad6Editor::buildGuide()
+{
+    using namespace ad6::ui;
+    auto text = [] (const char* d, int n) { return juce::String::fromUTF8 (d, n); };
+    falk::guide::Setup setup { "AD-6", AD6_VERSION, text (Ad6Assets::guide_txt, Ad6Assets::guide_txtSize), text (Ad6Assets::together_txt, Ad6Assets::together_txtSize),
+                               text (Ad6Assets::controls_txt, Ad6Assets::controls_txtSize), {}, {} };
+    setup.presetName = [this] { const auto u = processor.getUserKitName(); return u.isNotEmpty() ? u : processor.getProgramName (processor.getCurrentProgram()); };
+    setup.extra = [this]
+    {
+        // Det valda mönstret: X = starkt slag, x = mellan, o = svagt, . = tyst.
+        juce::String s ("PATTERN " + patternNames[processor.getSelectedSlot()] + " (X loud, x medium, o soft, . silent; one character per step)\n");
+        const auto& pat = processor.getPattern();
+        for (int v = 0; v < dsp::numVoices; ++v)
+        {
+            s << juce::String (voiceInfo[(size_t) v].shortName) << ": ";
+            const int len = juce::jlimit (1, 32, (int) processor.apvts.getRawParameterValue (pid::id (v, pid::sLen))->load());
+            for (int i = 0; i < len; ++i)
+            {
+                const float vel = pat.velocity[(size_t) v][(size_t) i].load();
+                s << (! pat.on[(size_t) v][(size_t) i].load() ? "." : vel > 0.85f ? "X" : vel > 0.5f ? "x" : "o");
+            }
+            s << "\n";
+        }
+        return s;
+    };
+    falk::guide::Style style { colours::metal, colours::text, colours::dimText, colours::hairline, colours::dispGlass, colours::dispOn, colours::blackPlastic,
+                               juce::Colour (0xffebe5d4), [] (float h) { return panelFont (h, false); }, [] (float h) { return panelFont (h, true); }, headFont, monoFont };
+    guide = std::make_unique<falk::guide::Panel> (processor, std::move (setup), std::move (style));
+    logoButton = std::make_unique<falk::guide::LogoButton> (colours::text, [] (float h) { return panelFont (h, true); });
+    guide->onClose = [this] { logoButton->setOpen (false); };
+    logoButton->onClick = [this]
+    {
+        if (guide->isVisible()) { guide->close(); return; }
+        logoButton->setOpen (true);
+        guide->open();
+    };
+    content.addChildComponent (*guide);
+    content.addAndMakeVisible (*logoButton);
 }
 
 Ad6Editor::~Ad6Editor()
@@ -1400,6 +1443,8 @@ void Ad6Editor::resized()
     content.setTransform (juce::AffineTransform::scale (scale));
 
     brandHotspot.setBounds (earW + 24, 12, 260, 44);
+    logoButton->setBounds (earW + innerW - 72, 11, 50, 51);
+    guide->setBounds (earW + 12, 66, innerW - 24, baseHeight - 78);
     auto top = juce::Rectangle<int> (earW, 0, innerW, voicesH).reduced (12, 6);
     auto header = top.removeFromTop (56);
     header.removeFromLeft (300);

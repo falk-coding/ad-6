@@ -50,6 +50,12 @@ sekvenserare med DAW-transport (uppspelning = export per ljud, spårnamn, polyme
 spara/ladda (även pluginval-liknande slumpvärden), mönster A–D/villkor/lås/egna kit, sample-lager, låtform,
 skärmdumpar (`ad-6.png`, `-kit`, `-cond`, `-lock`, `-sample`). Delkörning parallellt: `AD6_PART=K/N`. Molnmiljön kan bygga JUCE, se Kostnader.
 
+## Hjälpsidan (gemensam, identisk i alla fyra – ändra alltid alla kopior samtidigt)
+- Falk-loggan uppe till höger ÄR hjälpknappen (Hans idé: lätt att minnas), med texten HELP under. Kod: `Source/guide/GuidePanel.h`.
+- `guide/together.txt` (alla fyra ihop) är också identisk. `guide/guide.txt` och `guide/controls.txt` är maskinens egna.
+- Ny parameter = ny rad i `controls.txt`, annars faller testet. Ljudnamn inom {} testas mot presetlistan. Svenska sökord i `tags:`.
+- Helt offline. COPY FOR AI kopierar fråga + inställningar + guide till urklipp. Bygg aldrig in en API-nyckel.
+
 ## Release
 Push till main → `.github/workflows/build.yml`: Linux (tester + pluginval), macOS (`macos-15-intel`, universal,
 ad hoc-signerat, pluginval + auval) och Windows (pluginval). Release: en commit vars meddelande börjar med

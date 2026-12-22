@@ -16,6 +16,7 @@ Manual install:
 The plugin isn't signed with a paid Apple developer account, which is why step 2 is needed.
 
 How to play:
+- Click the Falk logo at the top right for help: getting started, recipes and every knob explained.
 - Press play in your DAW - AD-6 follows the tempo and plays the pattern in the grid.
 - MIDI in: play the sounds from a keyboard or a MIDI clip (General MIDI drum notes).
 - Every sound has its own strip: TUNE, DECAY, TONE, SNAP, DRIVE, CUTOFF, RESO, LEVEL, PAN and OUT (its own output).

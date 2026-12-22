@@ -22,6 +22,7 @@ Restart your DAW. AD-6 is under **Instruments → Falk Instruments**.
 - **Song:** Evolve (every sound breathes over minutes), Fills, Phrase and Form (intro, build, main, 32-bar break with buildup, drop, outro). SH-812 uses exactly the same song form
 - **79 kits:** straight, groove, rumble, broken, dub, industrial, minimal and 18 "Song" kits for whole tracks
 - **Your own kits:** save, load and delete at the bottom of the kit list. Files (.ad6kit) live in Documents/Falk Instruments/AD-6/Kits and include patterns, chain and samples
+- **Built-in guide:** click the Falk logo at the top right. Get started, recipes, every knob explained, and how AD-6, SH-812, mdl4 and LS-40 work together. Works offline. **COPY FOR AI** copies your question, your settings and the guide, ready to paste into any AI chat
 - **Drag MIDI to DAW** per sound or all (one track per sound), length from your DAW's locators
 - **11 outputs:** Main + one per sound
 - **MIDI in** with General MIDI drum notes (C1–D#2 = drum pads on most controllers, velocity sensitive)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "guide/GuidePanel.h"
 #include "Skin.h"
 
 namespace ad6::ui
@@ -163,6 +164,8 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void refreshNow() { timerCallback(); }
+    falk::guide::Panel& getGuide() noexcept { return *guide; }
+    void clickLogo() { logoButton->onClick(); }
     ad6::ui::SeqPanel& getSeqPanel() noexcept { return seqPanel; }
     void showSamplePages (bool sample) { for (auto& s : strips) s->showSamplePage (sample); }
 
@@ -182,6 +185,9 @@ private:
     std::vector<std::unique_ptr<ad6::ui::Control>> globals, rumbleControls;
     juce::Rectangle<int> rumbleArea;
     ad6::ui::SeqPanel seqPanel;
+    std::unique_ptr<falk::guide::Panel> guide;            // hjälpsidan, öppnas med Falk-loggan
+    std::unique_ptr<falk::guide::LogoButton> logoButton;
+    void buildGuide();
     juce::Image panelTexture, grimeOverlay;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Ad6Editor)
