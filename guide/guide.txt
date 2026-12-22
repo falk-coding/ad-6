@@ -116,7 +116,7 @@ A short click or room sample on top of the analog kick is often enough. Samples 
 
 # Mix each sound separately
 tags: outputs routing separate stems mix utgångar mixa separat egna
-Set **Out** to Own on a strip. That sound gets its own output next to Main. Turn on the outputs in your DAW. In Reason they are on the back of the device. Kick, clap and hats are the best ones to start with.
+Set **Out** to Own on a strip. That sound gets its own output next to Main. Turn on the outputs in your DAW. In Ableton Live, make an audio track and choose the machine in Audio From. In Reason they are on the back of the device. Kick, clap and hats are the best ones to start with.
 
 = WHEN SOMETHING IS WRONG
 # I hear nothing

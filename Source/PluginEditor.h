@@ -18,7 +18,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
-    void refresh();
+    bool refresh();   // true = något rör sig
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; repaint(); }
@@ -32,6 +32,7 @@ private:
     void loadFile (const juce::File&);
     void browse();
     void showMenu();
+    juce::Point<float> lampCentre() const { return { (float) getWidth() - 15.0f, 20.0f }; }
     void drawSampleBox (juce::Graphics&, juce::Rectangle<float>);
     float param (const char* suffix) const;
 
@@ -80,7 +81,8 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    void refresh();
+    bool refresh();   // true = något ändrades. Under spelning målas bara de steg om som spelhuvudet lämnar och når.
+    static void paintBed (juce::Graphics&, juce::Rectangle<float> grid);   // tråget med släckta steg, ritas i bakgrunden
 
     EditMode mode = EditMode::velocity;
     int lockParam = 0;                 // seq::Lock – vilken ratt läget Lock redigerar
@@ -88,6 +90,7 @@ public:
     int rowHeight() const { return getHeight() / ad6::dsp::numVoices; }
 
 private:
+    std::array<int, ad6::dsp::numVoices> playSteps() const;   // -1 = inget spelhuvud
     int stepAt (float x) const;
     juce::RangedAudioParameter* lockTarget (int voice) const;   // ratten som låset ersätter
     float lockNorm (int voice, int step) const;                 // 0..1, rattens värde om steget inte är låst
@@ -96,7 +99,7 @@ private:
     int dragVoice = -1, dragStep = -1, lastPaintStep = -1;
     bool paintValue = true, wasOn = false, valueDrag = false;
     float startValue = 0.8f;
-    double lastPpq = -2.0;
+    std::array<int, ad6::dsp::numVoices> lastPlay {};
     int lastHash = 0, lastProgram = -1;
 };
 
@@ -104,9 +107,9 @@ class SeqPanel : public juce::Component
 {
 public:
     explicit SeqPanel (Ad6Processor& p);
-    void paint (juce::Graphics&) override;
+    void paintStatic (juce::Graphics&);   // ramar, tryck och stegtråg – ritas i bakgrunden, i panelens koordinater
     void resized() override;
-    void refresh();
+    bool refresh();
     ExportRange computeRange() const;
     void setMode (EditMode m) { modeButtons[(size_t) m].setToggleState (true, juce::sendNotificationSync); }
 
@@ -154,16 +157,17 @@ private:
 };
 } // namespace ad6::ui
 
-class Ad6Editor : public juce::AudioProcessorEditor, private juce::Timer
+class Ad6Editor : public juce::AudioProcessorEditor
 {
 public:
     explicit Ad6Editor (Ad6Processor&);
     ~Ad6Editor() override;
 
     void paint (juce::Graphics&) override;
-    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
-    void refreshNow() { timerCallback(); }
+    void refreshNow() { tick (true); }
+    void invalidateBackground() { background.invalidate(); repaint(); }   // något som ritas i bakgrunden bytte plats
+    int getBackgroundBuilds() const noexcept { return background.getBuildCount(); }
     falk::guide::Panel& getGuide() noexcept { return *guide; }
     void clickLogo() { logoButton->onClick(); }
     ad6::ui::SeqPanel& getSeqPanel() noexcept { return seqPanel; }
@@ -174,7 +178,8 @@ public:
     static constexpr int baseHeight = voicesH + unitGap + seqH;
 
 private:
-    void timerCallback() override;
+    bool tick (bool visible);
+    void paintBackground (juce::Graphics&, float pixelScale);
 
     Ad6Processor& processor;
     ad6::ui::LookAndFeel lnf;
@@ -188,7 +193,10 @@ private:
     std::unique_ptr<falk::guide::Panel> guide;            // hjälpsidan, öppnas med Falk-loggan
     std::unique_ptr<falk::guide::LogoButton> logoButton;
     void buildGuide();
-    juce::Image panelTexture, grimeOverlay;
+    falk::look::BackgroundCache background;
+    juce::Image plateTile;
+    float plateTileScale = 0.0f;
+    std::unique_ptr<falk::look::Clock> clock;   // sist: stoppas först
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Ad6Editor)
 };

@@ -1,5 +1,6 @@
 // AD-6 – automatiska tester. Körs lokalt och i CI (Linux).
 //   Ad6Tests [--wav-dir DIR] [--screenshot FILE]
+//   AD6_LOOK=1 kör bara utseendet (och skärmdumparna).
 //   AD6_PART=K/N kör var N:te kit från K (0..N-1); övriga tester körs bara i del 0.
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -1230,6 +1231,111 @@ void testGuide()
     std::cout << "  " << panel.getBook().topics.size() << " sidor" << std::endl;
 }
 
+// Fångar vilka ytor som målas om, så att delvis ommålning kan jämföras med en full.
+struct RepaintLog : juce::CachedComponentImage
+{
+    explicit RepaintLog (juce::RectangleList<int>& a) : area (a) {}
+    void paint (juce::Graphics&) override {}
+    bool invalidateAll() override { area.add (0, 0, Ad6Editor::baseWidth, Ad6Editor::baseHeight); return false; }
+    bool invalidate (const juce::Rectangle<int>& r) override { area.add (r); return false; }
+    void releaseResources() override {}
+    juce::RectangleList<int>& area;
+};
+
+// Utseendet: bakgrunden ritas en gång, delvis ommålning = full ommålning, små ytor och låg kostnad under spelning.
+void testLook()
+{
+    std::cout << "Utseendet:" << std::endl;
+    using C = falk::look::Clock;
+    check (C::rateFor (true, 0) == 30 && C::rateFor (true, 5000) == 15 && C::rateFor (false, 0) == 2, "klockan har fel takt");
+
+    auto p = makeProc();
+    p->setCurrentProgram (13);
+    for (int v = 0; v < dsp::numVoices; ++v) setParam (*p, pid::id (v, pid::sLen), (float) (v % 2 == 0 ? 16 : 7 + v));   // polymeter
+    PlayHead ph;
+    p->setPlayHead (&ph);
+    p->setRateAndBufferSizeDetails (48000.0, 512);
+    p->prepareToPlay (48000.0, 512);
+    juce::RectangleList<int> dirty;   // före fönstret: det målar om sig även när det stängs
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto& e = dynamic_cast<Ad6Editor&> (*ed);
+    ed->setVisible (true);
+    e.refreshNow();
+    ed->setCachedComponentImage (new RepaintLog (dirty));
+    auto screen = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    const int builds = e.getBackgroundBuilds();
+    dirty.clear();
+
+    juce::AudioBuffer<float> buf (p->getTotalNumOutputChannels(), 512);
+    juce::MidiBuffer midi;
+    ph.playing = true;
+    double area = 0, ms = 0, worst = 0;
+    const int frames = 60;
+    for (int f = 0; f < frames; ++f)
+    {
+        for (int b = 0; b < 3; ++b)   // ca 32 ms ljud per bildruta
+        {
+            midi.clear();
+            p->processBlock (buf, midi);
+            ph.ppq += 512.0 / 48000.0 * ph.bpm / 60.0;
+        }
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        e.refreshNow();
+        double a = 0;
+        for (const auto& r : dirty) a += r.getWidth() * r.getHeight();
+        if (! dirty.isEmpty())
+        {
+            juce::Graphics g (screen);
+            g.reduceClipRegion (dirty);
+            ed->paintEntireComponent (g, false);
+        }
+        const double dt = juce::Time::getMillisecondCounterHiRes() - t0;
+        ms += dt; worst = std::max (worst, dt); area += a;
+        dirty.clear();
+    }
+    check (e.getBackgroundBuilds() == builds, "bakgrunden ritades om under spelning");
+    const double share = area / frames / (Ad6Editor::baseWidth * Ad6Editor::baseHeight);
+    check (share < 0.08, "för stor yta målas om under spelning: " + juce::String (share * 100.0, 1) + " %");
+
+    const auto full = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    int differs = 0;
+    for (int y = 0; y < full.getHeight(); ++y)
+        for (int x = 0; x < full.getWidth(); ++x)
+        {
+            const auto a = full.getPixelAt (x, y), b = screen.getPixelAt (x, y);
+            if (std::abs (a.getRed() - b.getRed()) > 3 || std::abs (a.getGreen() - b.getGreen()) > 3) ++differs;
+        }
+    check (differs == 0, "delvis ommålning skiljer sig från full: " + juce::String (differs) + " bildpunkter");
+    std::cout << "  spelning: " << juce::String (share * 100.0, 1) << " % av ytan, " << juce::String (ms / frames, 2) << " ms per bildruta (värst "
+              << juce::String (worst, 2) << ")" << std::endl;
+
+    // Ny storlek: bakgrunden byggs om en gång, inte för varje steg medan fönstret dras.
+    const int before = e.getBackgroundBuilds();
+    for (int i = 1; i <= 5; ++i) { ed->setSize (Ad6Editor::baseWidth + i * 30, (Ad6Editor::baseWidth + i * 30) * Ad6Editor::baseHeight / Ad6Editor::baseWidth); ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); }
+    juce::Thread::sleep (170);
+    e.refreshNow();
+    ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    check (e.getBackgroundBuilds() == before + 1, "bakgrunden ska byggas en gång efter storleksändring, blev " + juce::String (e.getBackgroundBuilds() - before));
+
+    for (float scale : { 1.0f, 2.0f })
+    {
+        ed->setSize (Ad6Editor::baseWidth, Ad6Editor::baseHeight);
+        juce::Thread::sleep (170);
+        e.refreshNow();
+        double best[2] { 1e9, 1e9 };
+        for (int i = 0; i < 5; ++i)
+            for (int built = 0; built < 2; ++built)
+            {
+                if (built == 0) e.invalidateBackground();
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);
+                best[built] = std::min (best[built], juce::Time::getMillisecondCounterHiRes() - t0);
+            }
+        std::cout << "  hel ritning " << scale << "x: " << juce::String (best[1], 1) << " ms (första gången " << juce::String (best[0], 1) << " ms)" << std::endl;
+    }
+    p->setPlayHead (nullptr);
+}
+
 void screenshotGuide (juce::AudioProcessorEditor& ed, Ad6Editor& e, const juce::File& file)
 {
     e.clickLogo();
@@ -1259,6 +1365,13 @@ void screenshot (const juce::File& file)
     check (out.openedOk() && png.writeImageToStream (img, out), "kunde inte spara skärmdump");
     std::cout << "Skärmdump: " << file.getFullPathName() << " (" << img.getWidth() << "x" << img.getHeight() << ")" << std::endl;
 
+    {
+        const auto big = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+        const auto f = file.getSiblingFile (file.getFileNameWithoutExtension() + "-2x.png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        check (o.openedOk() && png.writeImageToStream (big, o), "kunde inte spara skärmdump (2x)");
+    }
     if (auto* e = dynamic_cast<Ad6Editor*> (ed.get())) screenshotGuide (*ed, *e, file);
 
     // Ett Song-kit: probability-prickar, ratchet-streck, Låt-sektionen och 32-stegs hattar syns.
@@ -1358,6 +1471,8 @@ int main (int argc, char** argv)
         partN = juce::jmax (1, part.fromFirstOccurrenceOf ("/", false, false).getIntValue());
         partK = juce::jlimit (0, partN - 1, part.getIntValue());
     }
+    if (juce::SystemStats::getEnvironmentVariable ("AD6_LOOK", "").isNotEmpty())   // bara utseendet
+        return testLook(), shot != juce::File() ? screenshot (shot) : void(), failures == 0 ? 0 : 1;
     testKits (wavDir);
     testSongs();
     if (partK == 0)
@@ -1372,6 +1487,7 @@ int main (int argc, char** argv)
         testState();
         testSamples();
         testGuide();
+        testLook();
     }
     if (shot != juce::File())
         screenshot (shot);

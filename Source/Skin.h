@@ -3,23 +3,24 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "look/Hardware.h"
 
-// Skin: Falk Instruments-familjen (samma rattar, knappar, LED:er och typsnitt som mdl4 och LS-40).
-// AD-6: askgrå hammarlack med svart tryck, svarta visarrattar, bärnstens-LED, svart display.
+// Skin: AD-6 som provbänk i askgrå hammarlack med svart tryck. Material, ljus och rattar kommer från look/Hardware.h
+// (gemensam för Falk Instruments-familjen); här finns färgerna, typsnitten och kopplingen till JUCE.
 namespace ad6::ui
 {
 namespace colours
 {
-    inline const juce::Colour metal        { 0xffa4aaa6 };   // askgrå plåt (sval, lite grönblå – östeuropeisk instrumentlack)
+    inline const juce::Colour metal        { 0xff9da39f };   // askgrå plåt (sval, lite grönblå – östeuropeisk instrumentlack)
     inline const juce::Colour metalDark    { 0xff8b918d };
     inline const juce::Colour engraveDark  { 0xff3c403e };
     inline const juce::Colour engraveLight { 0xffc3c8c4 };
-    inline const juce::Colour text         { 0xff1c1f1e };   // svart tryck
+    inline const juce::Colour text         { 0xff191c1b };   // svart tryck
     inline const juce::Colour dimText      { 0xff2f3432 };
     inline const juce::Colour keyText      { 0xffebe5d4 };   // ljus text på svarta knappar och mörka menyer
     inline const juce::Colour blackPlastic { 0xff1f1c19 };   // svart plast (rattar, knappar)
     inline const juce::Colour hairline     { 0xff262a28 };   // tryckta ramar
-    inline const juce::Colour lampRed      { 0xffd67c26 };   // LED tänd (varm bärnsten, ingen glow)
+    inline const juce::Colour lampRed      { 0xffd67c26 };   // LED tänd (varm bärnsten)
     inline const juce::Colour lampRedOff   { 0xff281d15 };
     inline const juce::Colour lampAmber    { 0xffe0943c };
     inline const juce::Colour lampAmberOff { 0xff281d15 };
@@ -32,8 +33,10 @@ namespace colours
     inline const juce::Colour panelEdge  = engraveLight;
     inline const juce::Colour accent     = lampRed;
     inline const juce::Colour accent2    = lampAmber;
-    inline const juce::Colour knobBody   { 0xff1f1c19 };
+    inline const juce::Colour knobCap    { 0xffcfcabd };   // ljus topp på Level och Volume
 }
+
+inline const falk::look::Material hammer { colours::metal, colours::text, juce::Colour (0xff3a3530), colours::keyText };
 
 // Typsnitt som riktiga paneler: etiketter i smal grotesk (TeX Gyre Heros Cn), rubriker i Heros Bold,
 // produktnamnet i Michroma (Eurostile-stil), monospace bara i displayer.
@@ -43,23 +46,12 @@ juce::Font brandFont (float height);
 juce::Font monoFont (float height);
 juce::Image logoMark();
 
-// Graverad ram: mörk linje upptill/vänster, ljus nedtill/höger (nedsänkt i plåten).
-void drawEngravedBox (juce::Graphics&, juce::Rectangle<float> r, float alpha = 1.0f);
-// Stjärnskruv/spårskruv.
-void drawScrew (juce::Graphics&, juce::Point<float> centre, float radius, float slotAngle);
-// LED i svart infattning: släckt nästan svart, tänd bärnsten med ljus lins (ingen glow).
-void drawLamp (juce::Graphics&, juce::Rectangle<float> r, juce::Colour lit, juce::Colour off, bool on, float alpha = 1.0f);
-// Sektionsram: tryckt ram med rubriken centrerad i överkanten (— VCO 1 —).
-// note = kort text i bärnsten längst till höger (t.ex. röster i bruk).
-void drawSectionFrame (juce::Graphics&, juce::Rectangle<float> r, const juce::String& title, const juce::String& note = {});
 // Produktnamnet (Michroma) med undertitel spärrad till samma bredd, längst upp till vänster. Returnerar bredden.
 float drawBrandHeader (juce::Graphics&, juce::Rectangle<float> area, const juce::String& product, const juce::String& subtitle);
 // Falk-monogrammet längst upp till höger (h = höjd).
 void drawLogo (juce::Graphics&, juce::Point<float> topRight, float h);
-// Matt, fläckig och lite sliten plåttextur (genereras en gång).
-juce::Image makePanelTexture (int width, int height);
-// Fint korn som läggs svagt över allt (ojämnt tryck) – ARGB.
-juce::Image makeGrimeOverlay (int width, int height);
+// Det av barnen som står still ritas i bakgrunden: rattarnas skala och skugga, och ljuset runt displayerna.
+void drawStaticParts (juce::Graphics&, juce::Component& root, juce::Component& parent, const juce::Component* skip);
 
 class LookAndFeel : public juce::LookAndFeel_V4
 {
@@ -90,35 +82,14 @@ public:
              juce::Colour colour, bool isChoice);
 
     void resized() override;
+    void setKnobSize (int px) { knobSize = px; resized(); }   // 0 = så stor som får plats
 
 private:
+    int knobSize = 0;
     juce::Label label;
     std::unique_ptr<juce::Slider> slider;
     std::unique_ptr<juce::ComboBox> combo;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAttachment;
-};
-
-// Titel skrivs "SVENSKA|English" (engelskan visas inom parentes).
-class Section : public juce::Component
-{
-public:
-    // title är UTF-8 (å, ä, ö).
-    Section (const char* titleUtf8, juce::Colour colour);
-
-    void add (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId, const juce::String& label,
-              bool isChoice = false);
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void setHeaderNote (const juce::String& n) { if (n != note) { note = n; repaint(); } }
-    // Rattarna från och med index `first` ramas in som en grupp med en liten rubrik (t.ex. undertonen).
-    void setGroup (int first, const juce::String& caption) { groupFirst = first; groupCaption = caption; repaint(); }
-
-private:
-    int groupFirst = -1;
-    juce::String groupCaption;
-    juce::String title, note;
-    juce::Colour colour;
-    std::vector<std::unique_ptr<Control>> controls;
 };
 } // namespace ad6::ui
