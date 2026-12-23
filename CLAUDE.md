@@ -103,3 +103,6 @@ v1.1: parameterlås, villkor, mönster A–D med kedja, egna kit, 56 nya kit. Ga
 som är omgjord från grunden (Hans: den gamla lät dåligt – den var ostämd och Amount styrde inte nivån).
 
 **Kvar:** manual en/sv. Hans testar i Ableton: dragning med flera spår, egna utgångar, lås via dragna klipp.
+
+## Senaste release
+v1.2.0 släppt 2026-12-23 (nytt utseende i hela familjen).
