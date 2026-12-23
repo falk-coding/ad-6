@@ -1,4 +1,4 @@
-FALK INSTRUMENTS - all four plugins for Mac (VST3 + AU)
+FALK INSTRUMENTS - plugins for Mac (VST3 + AU)
 @VERSIONS@
 
 1. Double-click "Install All.command".

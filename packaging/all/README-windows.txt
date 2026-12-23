@@ -1,4 +1,4 @@
-FALK INSTRUMENTS - all four plugins for Windows (VST3, 64-bit)
+FALK INSTRUMENTS - plugins for Windows (VST3, 64-bit)
 @VERSIONS@
 
 1. Unzip the whole archive (right-click > Extract All).
@@ -10,8 +10,3 @@ FALK INSTRUMENTS - all four plugins for Windows (VST3, 64-bit)
 
 You need a 64-bit DAW that can use VST3 plugins.
 Help: click the Falk logo at the top right of any plugin.
-
-AD-6    drum machine for dark techno
-SH-812  polyphonic synthesizer with sequencer
-mdl4    generative ambient synth (hold a chord)
-LS-40   distant sample landscapes (hold a chord)

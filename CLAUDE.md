@@ -88,6 +88,7 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 | Gemensam grund för utseendet | `Source/look/Hardware.h` |
 | Skin (färger, typsnitt, rattar, knappar, LookAndFeel) | `Source/Skin.*` |
 | Installation | `packaging/mac`, `packaging/windows`; alla fyra i en fil: `packaging/all/make.sh` |
+| Nya maskiner KL-27, VO-84, FX-1 (v0.1, delar kod med AD-6) | `labs/` – läs `labs/README.md` |
 
 ## Mönster (v1.1)
 - `seq::PatternBank`: A–D + kedja. A sparas i noden "Pattern" som förut, B–D och kedjan i "Bank" (saknas den: B–D = kopior av A).

@@ -1,15 +1,16 @@
 #!/bin/bash
-# Installs all four Falk Instruments plugins (VST3 + AU) for the current user. No admin rights needed.
+# Installs every Falk Instruments plugin in the Plugins folder (VST3 + AU) for the current user. No admin rights needed.
 cd "$(dirname "$0")" || exit 1
 VST3="${HOME:?}/Library/Audio/Plug-Ins/VST3"
 AU="${HOME:?}/Library/Audio/Plug-Ins/Components"
 mkdir -p "$VST3" "$AU"
-echo "Falk Instruments - installing all four plugins"
+echo "Falk Instruments - installing"
 echo ""
 failed=0
-for n in AD-6 SH-812 mdl4 LS-40; do
+for p in Plugins/*.vst3; do
+    n="$(basename "$p" .vst3)"
     if [ ! -d "Plugins/$n.vst3" ] || [ ! -d "Plugins/$n.component" ]; then
-        echo "  $n: NOT FOUND. Unzip the whole archive first."; failed=1; continue
+        echo "  No plugins found. Unzip the whole archive first."; failed=1; continue
     fi
     rm -rf "${VST3:?}/${n:?}.vst3" "${AU:?}/${n:?}.component"
     if cp -R "Plugins/$n.vst3" "$VST3/" && cp -R "Plugins/$n.component" "$AU/"; then
