@@ -87,7 +87,7 @@ Spåret "Sections" (`sectionNote`): en ton per del, C3 intro … B3 outro – f�
 | GUI: ljudremsor, rutnät, dragrutor | `Source/PluginEditor.*` |
 | Gemensam grund för utseendet | `Source/look/Hardware.h` |
 | Skin (färger, typsnitt, rattar, knappar, LookAndFeel) | `Source/Skin.*` |
-| Installation | `packaging/mac`, `packaging/windows`; alla fyra i en fil: `packaging/all/make.sh` |
+| Installation | `packaging/mac`, `packaging/windows`; alla maskiner i en fil per system: `packaging/all` + `.github/workflows/pack.yml` (höj `versions.txt`, skriv `[pack]` i commiten) |
 | Nya maskiner KL-27, VO-84, FX-1 (v0.1, delar kod med AD-6) | `labs/` – läs `labs/README.md` |
 
 ## Mönster (v1.1)
